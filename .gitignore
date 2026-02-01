@@ -1,0 +1,56 @@
+node_modules
+.pnpm-store
+dist
+.env
+.env.local
+data/
+.DS_Store
+Thumbs.db
+
+# node
+node_modules/
+.pnpm-store/
+dist/
+build/
+*.log
+.env*
+
+
+# local backups/artifacts
+*.bak
+*.zip
+openapi.json
+schema.container.prisma
+
+
+# temp / debug
+*.bak*
+*.prewrite.*
+*.txt
+body.json
+deductions-search.txt
+open_sh.json
+dy/
+
+# printer / local agents
+print-agent/
+
+# typescript debug
+apps/api/tsc-*.txt
+apps/api/tsconfig.temp.json
+
+# misc
+admin_server.html
+
+
+# Local / environment
+.npmrc
+apps/api/.npmrc
+dy
+
+# Debug / scratch
+apps/api/src/routes/debug.orders.ts
+
+# One-off scripts
+apps/api/prisma/migrations/manual_add_order_and_order_items.sql
+apps/api/prisma/seed.cjs

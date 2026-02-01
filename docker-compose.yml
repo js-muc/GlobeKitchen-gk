@@ -1,0 +1,87 @@
+name: globekitchen
+
+services:
+  db:
+    image: postgres:16
+    container_name: globekitchen-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: globekitchen
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d globekitchen"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  print-agent:
+    image: node:18
+    container_name: globekitchen-print-agent
+    working_dir: /app
+    volumes:
+      - ./print-agent:/app
+    command: sh -lc "npm install && node index.js"
+
+    ports:
+      - "9101:9101"
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: globekitchen-api
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/globekitchen?schema=public
+      JWT_SECRET: super-long-random-string
+
+      PRINT_AGENT_URL: http://print-agent:9101/print
+
+      CORS_ORIGINS: http://localhost:3000,http://localhost:3001,http://192.168.0.103:3000,http://192.168.0.130:3000
+      ADMIN_EMAIL: adminalice@gmail.com
+
+      
+      
+
+      CHOKIDAR_USEPOLLING: "true"
+      CHOKIDAR_INTERVAL: "300"
+
+      BYPASS_AUTH: "0"
+
+    depends_on:
+      db:
+        condition: service_healthy
+      print-agent:
+        condition: service_started
+
+    ports:
+      - "4000:4000"
+      - "5556:5556"
+
+    volumes:
+      - ./apps/api/src:/app/apps/api/src
+      - ./apps/api/prisma:/app/apps/api/prisma
+      - ./apps/api/package.json:/app/apps/api/package.json:ro
+      - root_node_modules:/app/node_modules
+      - api_node_modules:/app/apps/api/node_modules
+
+    working_dir: /app/apps/api
+    command: sh -lc "pnpm dev"
+    restart: unless-stopped
+
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:4000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+volumes:
+  pgdata:
+  root_node_modules:
+  api_node_modules:

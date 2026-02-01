@@ -1,0 +1,20 @@
+﻿{
+  "compilerOptions": {
+    "noEmit": true,
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "types": ["node", "express"],
+    "typeRoots": ["./node_modules/@types", "../node_modules/@types", "./src/types"],
+    "allowJs": true,
+    "checkJs": false,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["src/**/*.ts", "src/**/*.js", "prisma/**/*.ts"],
+  "exclude": ["src/__tests__", "**/*.test.ts", "../web", "../web/**", "node_modules", "dist"]
+}

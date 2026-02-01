@@ -1,0 +1,969 @@
+//GlobeKitchen\apps\web\app\admin\page.tsx
+'use client';
+
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import { makeApi } from '@/src/lib/apiClient';
+import AdminNav from '@/src/components/AdminNav';
+import AdminApp from '@/src/components/AdminApp.client'; // wrapper to avoid SSR/CSR mismatch
+import { InsideCell, FieldCell } from '@/src/components/PreviewCells';
+import ShiftLinesPanel from '@/src/components/admin/ShiftLinesPanel';
+
+// (Types unchanged)
+interface Overview {
+  ok: boolean;
+  now: string;
+  employeesCount: number;
+  menuItemsCount: number;
+  stockMovementsToday: number;
+  stockMovementsMonth: number;
+  payroll: {
+    runsLast90d: number;
+    lastRun: { id: number; createdAt: string } | null;
+  };
+}
+interface EmployeeRow {
+  id: number;
+  name: string;
+  role: string;
+  type: string;
+  tableCode: string | null;
+  phone: string | null;
+  active: boolean;
+  createdAt: string;
+}
+interface PayrollRunResponse {
+  id: number;
+  lines?: unknown[];
+}
+
+interface FinancialSummary {
+  period: {
+    year: number;
+    month?: number;
+  };
+  monthly: {
+    sales: number;
+    commissions: number;
+  };
+  annual: {
+    sales: number;
+    commissions: number;
+  };
+}
+
+
+/* currency formatter helper */
+const formatKES = (v: number) =>
+  new Intl.NumberFormat('en-KE', { style: 'currency', currency: 'KES', maximumFractionDigits: 0 }).format(v);
+
+/* ---------------------- LoginCard (diagnostic + robust) ---------------------- */
+function LoginCard({ onLoggedIn }: { onLoggedIn: (token: string) => void }) {
+  const [email, setEmail] = useState('admin@example.com');
+  const [password, setPassword] = useState('Admin#123');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [lastDebug, setLastDebug] = useState<string | null>(null); // visible debug
+
+  async function submit() {
+    console.debug('[LoginCard] submit start', { email, busy });
+    setLastDebug('submit:start');
+    if (busy) {
+      console.debug('[LoginCard] submit aborted: busy');
+      setLastDebug('submit:aborted-busy');
+      return;
+    }
+
+    setBusy(true);
+    setErr(null);
+    try {
+      const base =
+        process.env.NEXT_PUBLIC_CORE_API ||
+        'http://localhost:4000/api';
+      const url = `${base.replace(/\/$/, '')}/auth/login`;
+      console.debug('[LoginCard] request url', url);
+      setLastDebug('fetching');
+
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+
+      console.debug('[LoginCard] response status', res.status, res.statusText);
+      setLastDebug(`response:${res.status}`);
+
+      if (!res.ok) {
+        const text = await res.text().catch(() => `${res.status}`);
+        console.warn('[LoginCard] login failed response', { status: res.status, text });
+        throw new Error(text || `status ${res.status}`);
+      }
+
+      const json = (await res.json()) as { token?: string };
+      const token = json?.token;
+      if (!token) {
+        console.warn('[LoginCard] no token in response', json);
+        throw new Error('No token returned');
+      }
+
+      localStorage.setItem('adminJWT', token);
+      console.debug('[LoginCard] login success, token saved');
+      setLastDebug('login:success');
+      onLoggedIn(token);
+    } catch (e: unknown) {
+      console.warn('[LoginCard] submit error', e);
+
+    // ✅ User-safe message
+    setErr("Wrong email or password. Please try again.");
+
+    // keep debug internally only
+    setLastDebug('error:invalid_credentials');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const apiBase =
+    process.env.NEXT_PUBLIC_CORE_API || 'http://localhost:4000/api';
+
+  // Extra: attach a global click logger (temporary debug) so we know clicks reach the document.
+  React.useEffect(() => {
+    function onDocClick(e: MouseEvent) {
+      console.debug('[LoginCard] doc click at', e.clientX, e.clientY, 'target=', (e.target as any)?.tagName);
+    }
+    document.addEventListener('click', onDocClick, { capture: true });
+    return () => document.removeEventListener('click', onDocClick, { capture: true });
+  }, []);
+
+  return (
+    <div className="max-w-md mx-auto rounded-2xl border border-slate-200 p-6 bg-white/80 shadow-sm space-y-4 relative">
+      <div className="text-lg font-semibold text-slate-900">Admin Login</div>
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          console.debug('[LoginCard] form onSubmit fired');
+          setLastDebug('form:onSubmit');
+          void submit();
+        }}
+        className="space-y-3"
+        style={{ zIndex: 9999, position: 'relative' }}
+      >
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-slate-500">Email</span>
+          <input
+            className="border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="username"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-slate-500">Password</span>
+          <input
+            type="password"
+            className="border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+          />
+        </label>
+
+        {err ? <div className="text-sm text-red-600">{err}</div> : null}
+
+        <button
+          type="submit"
+          aria-disabled={busy}
+          disabled={busy}
+          onClick={() => {
+            console.debug('[LoginCard] button onClick');
+            setLastDebug('button:onClick');
+            void submit();
+          }}
+          className="rounded-lg px-4 py-2 bg-emerald-600 text-white text-sm font-medium disabled:opacity-50 w-full hover:bg-emerald-700 cursor-pointer"
+          style={{ zIndex: 10000, position: 'relative' }}
+        >
+          {busy ? 'Signing in…' : 'Sign in'}
+        </button>
+      </form>
+
+      {/* Visible tiny debug panel — remove after you confirm the login works */}
+    </div>
+  );
+}
+
+/* ---------------------- AdminMain (kept logic & structure) ---------------------- */
+
+function AdminMain({
+  token,
+  onLogout,
+}: {
+  token: string;
+  onLogout: () => void;
+}) {
+  const api = useMemo(() => makeApi(token), [token]);
+
+  // data
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [employees, setEmployees] = useState<EmployeeRow[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // financial summary (monthly + annual)
+  const [financial, setFinancial] = useState<FinancialSummary | null>(null);
+
+
+  // preview refresh tick for child cells
+  const [tick, setTick] = useState(0);
+
+  // aggregated totals per employee for today
+  const [employeeTotals, setEmployeeTotals] = useState<Record<number, number>>({});
+
+  const loadTop = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+
+    // compute today's date in en-CA (yyyy-mm-dd)
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' });
+
+    try {
+      // Fetch overview + employees in parallel
+      const now = new Date();
+      const y = now.getUTCFullYear();
+      const m = now.getUTCMonth() + 1;
+
+      const [ov, emps, fin] = await Promise.all([
+        api.get<Overview>('/reports/overview'),
+        api.get<EmployeeRow[]>('/employees'),
+        api.get<FinancialSummary>(`/reports/financial-summary?year=${y}&month=${m}`),
+      ]);
+
+      setFinancial(fin);
+
+      setOverview(ov);
+      setEmployees(emps.filter((e) => e.active === true));
+
+      // Best-effort: fetch today's shifts and aggregate totals per employee
+      try {
+        // endpoint: /daily-sales/shifts?dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD&limit=1000
+        const shiftsPath = `/daily-sales/shifts?dateFrom=${encodeURIComponent(today)}&dateTo=${encodeURIComponent(today)}&page=1&limit=1000`;
+        const shiftsResp: any = await api.get(shiftsPath).catch(() => null);
+
+        // normalize where shifts live (API may return { shifts: [...] } or { data: { shifts: [...] } })
+        const rawShifts = Array.isArray(shiftsResp?.shifts)
+          ? shiftsResp.shifts
+          : Array.isArray(shiftsResp?.data?.shifts)
+            ? shiftsResp.data.shifts
+            : Array.isArray(shiftsResp?.data)
+              ? shiftsResp.data
+              : [];
+
+        if (Array.isArray(rawShifts)) {
+          const totalsMap: Record<number, number> = {};
+          for (const s of rawShifts) {
+            // check common numeric fields
+            const value =
+              (s && (s.grossSales ?? s.total ?? s.netSales ?? s.amount ?? 0)) || 0;
+            const empId = Number(s.employeeId ?? s.employee_id ?? s.employee?.id ?? s.waiterId ?? s.waiter_id ?? 0);
+            if (!empId || isNaN(empId)) continue;
+            totalsMap[empId] = (totalsMap[empId] || 0) + Number(value || 0);
+          }
+          setEmployeeTotals(totalsMap);
+          console.debug('[AdminMain] aggregated employee totals', totalsMap);
+        } else {
+          // if no shifts array, clear totals to avoid stale values
+          setEmployeeTotals({});
+        }
+      } catch (innerErr) {
+        console.warn('[AdminMain] failed to fetch/aggregate shifts (non-fatal)', innerErr);
+        setEmployeeTotals({});
+      }
+    } catch (e: unknown) {
+      const message =
+        e instanceof Error ? e.message : 'Failed to load';
+      setError(message);
+    } finally {
+      setLoading(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    void loadTop();
+  }, [loadTop]);
+
+  // listen for cross-tab (or same-tab) commission updates
+  useEffect(() => {
+    function onCommissionChanged() {
+      void loadTop();
+      setTick((t) => t + 1);
+    }
+    window.addEventListener(
+      'commission:changed',
+      onCommissionChanged,
+    );
+    return () =>
+      window.removeEventListener(
+        'commission:changed',
+        onCommissionChanged,
+      );
+  }, [loadTop]);
+
+  // payroll controls
+  const now = useMemo(() => new Date(), []);
+  const [year, setYear] = useState(now.getUTCFullYear());
+  const [month, setMonth] = useState(now.getUTCMonth() + 1); // 1–12
+  const [running, setRunning] = useState(false);
+  const [runMsg, setRunMsg] = useState<string | null>(null);
+
+  async function runPayroll() {
+    setRunMsg(null);
+    setRunning(true);
+    try {
+      const qs = new URLSearchParams({
+        year: String(year),
+        month: String(month),
+        rerun: 'true',
+      }).toString();
+
+      const r = await api.post<PayrollRunResponse>(
+        `/payroll/run?${qs}`,
+      );
+      const count = Array.isArray(r.lines) ? r.lines.length : 0;
+      setRunMsg(
+        `Run #${r.id} created with ${count} line${count === 1 ? '' : 's'}.`,
+      );
+      await loadTop();
+      window.dispatchEvent(new Event('commission:changed'));
+    } catch (e: unknown) {
+      const message =
+        e instanceof Error ? e.message : 'Run failed';
+      setRunMsg(message);
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  function logout() {
+    localStorage.removeItem('adminJWT');
+    onLogout();
+  }
+
+  const insideEmployees = employees.filter(
+    (e) => (e.type || '').toUpperCase() === 'INSIDE',
+  );
+  const fieldEmployees = employees.filter(
+    (e) => (e.type || '').toUpperCase() === 'FIELD',
+  );
+
+  const apiBase =
+    process.env.NEXT_PUBLIC_CORE_API || 'http://localhost:4000/api';
+
+  /* ------------------- SSE wiring (hardened) ------------------- */
+  useEffect(() => {
+    if (!token) return;
+    const base = apiBase.replace(/\/$/, '');
+    const url = `${base}/realtime/stream?access_token=${encodeURIComponent(
+      token,
+    )}`;
+
+    let es: EventSource | null = null;
+    let shouldStop = false;
+    let backoff = 1000; // start 1s, exponential up to 30s
+    const maxBackoff = 30_000;
+
+    function safeHandleEvent(ev: MessageEvent) {
+      let payload: any = null;
+      try {
+        payload = ev.data ? JSON.parse(String(ev.data)) : null;
+      } catch {
+        payload = ev.data ?? null;
+      }
+
+      const eventName =
+        (ev as any).type ||
+        (payload && (payload.event || payload.name || payload.finalTopic || payload.topic)) ||
+        'message';
+
+      if (eventName === 'commission:changed') {
+        window.dispatchEvent(new Event('commission:changed'));
+        return;
+      }
+
+      if (
+        eventName === 'daily-sales:changed' ||
+        eventName === 'daily-sales:active-shift-changed' ||
+        eventName === 'stock:changed' ||
+        eventName === 'employees:changed' ||
+        eventName === 'message' ||
+        String(eventName).startsWith('daily-sales') ||
+        String(payload?.finalTopic ?? payload?.topic ?? '').toString().includes('daily-sales')
+      ) {
+        // refresh top-level data + totals aggregator
+        void loadTop();
+        setTick((t) => t + 1);
+        return;
+      }
+
+      setTick((t) => t + 1);
+    }
+
+    function scheduleReconnect() {
+      if (shouldStop) return;
+      const wait = Math.min(maxBackoff, backoff);
+      backoff = Math.min(maxBackoff, Math.floor(backoff * 1.8));
+      setTimeout(() => {
+        if (shouldStop) return;
+        connect();
+      }, wait);
+    }
+
+    function cleanup() {
+      if (es) {
+        try {
+          es.close();
+        } catch {}
+        es = null;
+      }
+    }
+
+    function connect() {
+      if (shouldStop) return;
+      try {
+        es = new EventSource(url, { withCredentials: false } as any);
+      } catch (err) {
+        console.warn('[SSE] EventSource constructor error', err);
+        scheduleReconnect();
+        return;
+      }
+
+      es.onopen = () => {
+        backoff = 1000; // reset backoff
+      };
+
+      es.onerror = (err) => {
+        cleanup();
+        scheduleReconnect();
+      };
+
+      es.onmessage = (ev) => {
+        safeHandleEvent(ev);
+      };
+
+      const eventNames = [
+        'daily-sales:changed',
+        'daily-sales:active-shift-changed',
+        'commission:changed',
+        'stock:changed',
+        'employees:changed',
+      ];
+      for (const name of eventNames) {
+        try {
+          es.addEventListener(name, (evt: MessageEvent) => safeHandleEvent(evt));
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    connect();
+
+    return () => {
+      shouldStop = true;
+      cleanup();
+    };
+  }, [token, apiBase, loadTop]);
+
+  /* ---------- New: lines modal state + helper ---------- */
+  const [selectedShiftId, setSelectedShiftId] = useState<number | null>(null);
+  const [linesModalOpen, setLinesModalOpen] = useState(false);
+  const [linesModalLoading, setLinesModalLoading] = useState(false);
+  const [linesModalError, setLinesModalError] = useState<string | null>(null);
+
+  async function openLinesForEmployee(empId: number) {
+    setLinesModalError(null);
+    setLinesModalLoading(true);
+    try {
+      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' });
+      const base = (apiBase || '').replace(/\/$/, '');
+      const url = `${base}/daily-sales/shifts?dateFrom=${today}&dateTo=${today}&employeeId=${empId}&page=1&limit=10`;
+      const res = await fetch(url, { method: 'GET', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setLinesModalError(String(json?.error ?? `status ${res.status}`));
+        setLinesModalOpen(true);
+        setSelectedShiftId(null);
+        return;
+      }
+      const shifts = Array.isArray(json?.shifts) ? json.shifts : json?.data?.shifts ?? [];
+      if (!shifts.length) {
+        setLinesModalError('No shifts found for this employee today.');
+        setSelectedShiftId(null);
+        setLinesModalOpen(true);
+        return;
+      }
+      // prefer open shift; otherwise latest by openedAt
+      let pick = shifts.find((s: any) => !s.closedAt) ?? shifts[0];
+      if (shifts.length > 1) {
+        shifts.sort((a: any, b: any) => {
+          const ta = a.openedAt ? new Date(a.openedAt).getTime() : 0;
+          const tb = b.openedAt ? new Date(b.openedAt).getTime() : 0;
+          return tb - ta;
+        });
+        pick = shifts[0] ?? pick;
+      }
+      setSelectedShiftId(Number(pick.id));
+      setLinesModalOpen(true);
+    } catch (e: any) {
+      console.error('openLinesForEmployee err', e);
+      setLinesModalError(String(e?.message ?? 'Failed to load shifts'));
+      setSelectedShiftId(null);
+      setLinesModalOpen(true);
+    } finally {
+      setLinesModalLoading(false);
+    }
+  }
+
+  function closeLinesModal() {
+    setLinesModalOpen(false);
+    setSelectedShiftId(null);
+    setLinesModalError(null);
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-slate-100 p-4 sm:p-6 space-y-6">
+      <AdminNav />
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Admin Dashboard
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Live overview of employees, menu, stock movements, and
+            payroll.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <button
+            onClick={() => {
+              void loadTop();
+              setTick((t) => t + 1);
+            }}
+            className="rounded-lg px-3 py-1.5 border border-slate-300 text-xs sm:text-sm bg-white hover:bg-slate-50"
+          >
+            Refresh Previews
+          </button>
+          <a
+            className="text-xs sm:text-sm underline text-sky-700 hover:text-sky-800"
+            href={`${apiBase.replace(/\/$/, '')}/docs`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open API Docs
+          </a>
+          <button
+            onClick={logout}
+            className="rounded-lg px-3 py-1.5 border border-slate-300 text-xs sm:text-sm bg-white hover:bg-slate-50"
+          >
+            Logout
+          </button>
+        </div>
+      </div>
+
+      {/* KPIs + Payroll card */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-9 gap-4">
+        {loading ? (
+          <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+            Loading…
+          </div>
+        ) : error ? (
+          <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80 text-red-600">
+            {error}
+          </div>
+        ) : overview ? (
+          <>
+            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+              <div className="text-xs text-slate-500">
+                Employees
+              </div>
+              <div className="text-2xl font-semibold mt-1 text-slate-900">
+                {overview.employeesCount}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+              <div className="text-xs text-slate-500">
+                Menu Items
+              </div>
+              <div className="text-2xl font-semibold mt-1 text-slate-900">
+                {overview.menuItemsCount}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+              <div className="text-xs text-slate-500">
+                Stock Moves (Today)
+              </div>
+              <div className="text-2xl font-semibold mt-1 text-slate-900">
+                {overview.stockMovementsToday}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1">
+                Month to date:{' '}
+                <span className="font-medium">
+                  {overview.stockMovementsMonth}
+                </span>
+              </div>
+            </div>
+
+            {/* Monthly Sales */}
+            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+              <div className="text-xs text-slate-500">Monthly Sales</div>
+              <div className="text-2xl font-semibold mt-1 text-slate-900">
+                {formatKES(financial?.monthly.sales ?? 0)}
+              </div>
+            </div>
+
+            {/* Monthly Commissions */}
+            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+              <div className="text-xs text-slate-500">Monthly Commissions</div>
+              <div className="text-2xl font-semibold mt-1 text-emerald-700">
+                {formatKES(financial?.monthly.commissions ?? 0)}
+              </div>
+            </div>
+
+            {/* Annual Sales */}
+            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+              <div className="text-xs text-slate-500">Annual Sales</div>
+              <div className="text-2xl font-semibold mt-1 text-slate-900">
+                {formatKES(financial?.annual.sales ?? 0)}
+              </div>
+            </div>
+
+            {/* Annual Commissions */}
+            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+              <div className="text-xs text-slate-500">Annual Commissions</div>
+              <div className="text-2xl font-semibold mt-1 text-emerald-700">
+                {formatKES(financial?.annual.commissions ?? 0)}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+              <div className="text-xs text-slate-500">
+                Payroll Runs (90 days)
+              </div>
+              <div className="text-2xl font-semibold mt-1 text-slate-900">
+                {overview.payroll.runsLast90d}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1">
+                {overview.payroll.lastRun
+                  ? `Last: ${new Date(
+                      overview.payroll.lastRun.createdAt,
+                    ).toLocaleString()}`
+                  : 'No recent run'}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80 flex flex-col gap-2">
+              <div className="text-xs text-slate-500 mb-1">
+                Payroll Control
+              </div>
+              <div className="flex flex-wrap gap-2 items-center">
+                <select
+                  className="border border-slate-200 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+                  value={month}
+                  onChange={(e) => setMonth(Number(e.target.value))}
+                >
+                  {Array.from({ length: 12 }, (_, i) => i + 1).map(
+                    (m) => (
+                      <option key={m} value={m}>
+                        Month {m}
+                      </option>
+                    ),
+                  )}
+                </select>
+                <input
+                  type="number"
+                  className="border border-slate-200 rounded-lg px-2 py-1 text-xs w-20 focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+                  value={year}
+                  onChange={(e) =>
+                    setYear(Number(e.target.value) || year)
+                  }
+                />
+                <button
+                  type="button"
+                  onClick={() => void runPayroll()}
+                  disabled={running}
+                  className="rounded-lg px-3 py-1.5 bg-emerald-600 text-white text-xs font-medium disabled:opacity-50 hover:bg-emerald-700"
+                >
+                  {running ? 'Running…' : 'Run Payroll'}
+                </button>
+              </div>
+              {runMsg && (
+                <div className="text-[11px] text-slate-600 mt-1">
+                  {runMsg}
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+            No data
+          </div>
+        )}
+
+
+      </div>
+
+      {/* Employees lists (unchanged) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="rounded-2xl border border-slate-200 overflow-hidden bg-white/80 shadow-sm">
+          <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+            <div className="font-medium text-slate-900">
+              Inside Employees (Live Preview)
+            </div>
+            <div className="text-xs text-slate-500">
+              Today (Inside)
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead className="bg-slate-50">
+                <tr>
+                  <th className="text-left p-3 text-slate-600 text-xs">
+                    ID
+                  </th>
+                  <th className="text-left p-3 text-slate-600 text-xs">
+                    Name
+                  </th>
+                  <th className="text-left p-3 text-slate-600 text-xs">
+                    Role
+                  </th>
+                  <th className="text-left p-3 text-slate-600 text-xs">
+                    Table
+                  </th>
+                  <th className="text-left p-3 text-slate-600 text-xs">
+                    Phone
+                  </th>
+                  <th className="text-left p-3 text-slate-600 text-xs">
+                    Today (Inside)
+                  </th>
+                  <th className="text-left p-3 text-slate-600 text-xs">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {insideEmployees.map((e) => (
+                  <tr
+                    key={e.id}
+                    className="odd:bg-white even:bg-slate-50/70"
+                  >
+                    <td className="p-3 align-top text-slate-700">
+                      {e.id}
+                    </td>
+                    <td className="p-3 align-top text-slate-800">
+                      {e.name}
+                    </td>
+                    <td className="p-3 align-top text-slate-700">
+                      {e.role}
+                    </td>
+                    <td className="p-3 align-top text-slate-700">
+                      {e.tableCode ?? '—'}
+                    </td>
+                    <td className="p-3 align-top text-slate-700">
+                      {e.phone ?? '—'}
+                    </td>
+                    <td className="p-3 align-top">
+                      <div>
+                        <InsideCell id={e.id} api={api} tick={tick} />
+                        <div className="text-[12px] text-emerald-600 mt-1">
+                          {formatKES(employeeTotals[e.id] ?? 0)}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="p-3 align-top">
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => void openLinesForEmployee(e.id)}
+                          className="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs bg-white hover:bg-slate-50"
+                        >
+                          View lines
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {insideEmployees.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={7}
+                      className="p-4 text-xs text-slate-500 text-center"
+                    >
+                      No inside employees.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 overflow-hidden bg-white/80 shadow-sm">
+          <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+            <div className="font-medium text-slate-900">
+              Field Employees (Live Preview)
+            </div>
+            <div className="text-xs text-slate-500">
+              Today (Field)
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead className="bg-slate-50">
+                <tr>
+                  <th className="text-left p-3 text-slate-600 text-xs">
+                    ID
+                  </th>
+                  <th className="text-left p-3 text-slate-600 text-xs">
+                    Name
+                  </th>
+                  <th className="text-left p-3 text-slate-600 text-xs">
+                    Role
+                  </th>
+                  <th className="text-left p-3 text-slate-600 text-xs">
+                    Phone
+                  </th>
+                  <th className="text-left p-3 text-slate-600 text-xs">
+                    Today (Field)
+                  </th>
+                  <th className="text-left p-3 text-slate-600 text-xs">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {fieldEmployees.map((e) => (
+                  <tr
+                    key={e.id}
+                    className="odd:bg-white even:bg-slate-50/70"
+                  >
+                    <td className="p-3 align-top text-slate-700">
+                      {e.id}
+                    </td>
+                    <td className="p-3 align-top text-slate-800">
+                      {e.name}
+                    </td>
+                    <td className="p-3 align-top text-slate-700">
+                      {e.role}
+                    </td>
+                    <td className="p-3 align-top text-slate-700">
+                      {e.phone ?? '—'}
+                    </td>
+                    <td className="p-3 align-top">
+                      <div>
+                        <FieldCell id={e.id} api={api} tick={tick} />
+                        <div className="text-[12px] text-emerald-600 mt-1">
+                          {formatKES(employeeTotals[e.id] ?? 0)}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="p-3 align-top">
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => void openLinesForEmployee(e.id)}
+                          className="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs bg-white hover:bg-slate-50"
+                        >
+                          View lines
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {fieldEmployees.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="p-4 text-xs text-slate-500 text-center"
+                    >
+                      No field employees.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div className="text-xs text-slate-500">
+        Server:{' '}
+        <span className="font-mono break-all">{apiBase}</span>
+      </div>
+
+      {/* Lines modal (shows ShiftLinesPanel) */}
+      {linesModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-12">
+          <div className="absolute inset-0 bg-black/40" onClick={() => closeLinesModal()} />
+          <div className="relative z-10 w-full max-w-6xl rounded-2xl bg-white p-4 shadow-lg">
+            <div className="flex items-center justify-between mb-3">
+              <div className="text-sm font-semibold text-slate-900">Shift Lines</div>
+              <div className="flex items-center gap-2">
+                {linesModalLoading && <div className="text-xs text-slate-500">Loading…</div>}
+                <button
+                  onClick={() => closeLinesModal()}
+                  className="rounded px-3 py-1.5 text-xs bg-white border border-slate-200 hover:bg-slate-50"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+
+            {linesModalError ? (
+              <div className="rounded-lg border border-rose-100 bg-rose-50 px-3 py-2 text-sm text-rose-700">{linesModalError}</div>
+            ) : selectedShiftId ? (
+              <ShiftLinesPanel
+                shiftId={selectedShiftId}
+                token={token}
+                onClosed={() => closeLinesModal()}
+              />
+            ) : (
+              <div className="text-sm text-slate-500">No shift selected.</div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------------------- Top-level Page component (wrapper) ---------------------- */
+
+export default function AdminDashboardPage() {
+  // START: do not read localStorage during render to avoid hydration mismatch
+  const [token, setToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    // read token only after mount (client-only)
+    try {
+      const t = localStorage.getItem('adminJWT');
+      if (t) setToken(t);
+    } catch {
+      // ignore
+    }
+
+    // Keep storage listener to update token across tabs
+    function onStorage(e: StorageEvent) {
+      if (e.key === 'adminJWT') setToken(e.newValue);
+    }
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  // ALWAYS render AdminApp so server and client initial markup match.
+  return (
+    <AdminApp token={token} onLogout={() => setToken(null)}>
+      {token ? <AdminMain token={token} onLogout={() => setToken(null)} /> : <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-slate-100 p-4 sm:p-6 grid place-items-center"><LoginCard onLoggedIn={(t) => setToken(t)} /></div>}
+    </AdminApp>
+  );
+}
