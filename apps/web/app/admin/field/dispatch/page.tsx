@@ -1,3 +1,4 @@
+//Users\Administrator\Desktop\GlobeKitchen-gk\apps\web\app\admin\field\dispatch\page.tsx
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
@@ -5,6 +6,8 @@ import Link from 'next/link';
 import { makeApi } from '@/lib/apiClient';
 import { ENDPOINTS } from '@/lib/fieldEndpoints';
 import { fetchAllEmployees, type EmployeeLite } from '@/lib/employeeClient';
+import ItemPickerPad from "@/components/ItemPickerPad";
+
 
 type MenuItemLite = { id: number; name: string; price?: number | null };
 
@@ -94,6 +97,10 @@ export default function FieldDispatchPage() {
   const [menuItems, setMenuItems] = useState<MenuItemLite[]>([]);
   const [busyItems, setBusyItems] = useState(false);
   const [errItems, setErrItems] = useState<string | null>(null);
+  const [itemQuery, setItemQuery] = useState('');
+  const [showItemPad, setShowItemPad] = useState(false);
+
+
 
   /* -------------------- form -------------------- */
   const [waiterId, setWaiterId] = useState<number | ''>('');
@@ -207,6 +214,13 @@ export default function FieldDispatchPage() {
     void loadMenuItems();
   }, [api, token]);
 
+  const filteredItems = itemQuery
+    ? menuItems.filter((m) =>
+        m.name.toLowerCase().includes(itemQuery.toLowerCase().trim()),
+      )
+    : menuItems;
+
+
   /* ==================== HELPERS ==================== */
 
   const filteredEmps = empQuery
@@ -247,6 +261,34 @@ export default function FieldDispatchPage() {
     );
 
   const canSubmit = !!waiterId && validRows.length > 0;
+
+  // Add item quickly (used by search + item pad)
+  function addItemById(itemId: number) {
+    const found = menuItems.find((m) => m.id === itemId);
+    if (!found) return;
+
+    setRows((prev) => {
+      // If item already exists, increment qty
+      const existing = prev.find((r) => r.itemId === itemId);
+      if (existing) {
+        return prev.map((r) =>
+          r.itemId === itemId ? { ...r, qty: r.qty + 1 } : r,
+        );
+      }
+
+      // Otherwise add new row
+      return [
+        ...prev,
+        {
+          key: makeId(),
+          itemId,
+          priceEach: Number(found.price ?? 0),
+          qty: 1,
+        },
+      ];
+    });
+  }
+
 
   /* ==================== SUBMIT ==================== */
 
@@ -407,6 +449,45 @@ export default function FieldDispatchPage() {
         </div>
 
         <div className="space-y-2">
+
+        {/* Touch Item Picker */}
+        <div>
+          <label className="text-xs font-semibold text-slate-600 uppercase tracking-wide">
+            Item
+          </label>
+
+          <button
+            type="button"
+            disabled={!waiterId}
+            onClick={() => setShowItemPad(true)}
+            className={`mt-1 w-full rounded-xl border px-4 py-4 text-left text-base font-medium
+              ${
+                !waiterId
+                  ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
+                  : 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+             }`}
+          >
+           Tap to pick item
+          </button>
+
+          {showItemPad && (
+            <ItemPickerPad
+              items={menuItems.map((m) => ({
+                id: m.id,
+                name: m.name,
+                unit: 'unit',          // ✅ REQUIRED by ItemLite
+                priceSell: m.price ?? 0,
+              }))}
+              onPick={(item) => {
+                addItemById(item.id);
+                setShowItemPad(false);
+              }}
+              onClose={() => setShowItemPad(false)}
+            />
+          )}
+        </div>
+
+
           {rows.map((r) => (
             <div
               key={r.key}
