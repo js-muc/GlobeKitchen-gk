@@ -6,7 +6,13 @@ module.exports = {
     root: path.resolve(__dirname, "../../"),
   },
 
-  typedRoutes: false, // 🔒 HARD DISABLE
+  // ✅ FIX: allow POS machine in dev mode
+  allowedDevOrigins: [
+    "http://192.168.0.103:3000",
+    "http://localhost:3000",
+  ],
+
+  typedRoutes: false,
 
   eslint: {
     ignoreDuringBuilds: true,

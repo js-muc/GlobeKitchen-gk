@@ -7,6 +7,8 @@ import { makeApi } from '@/lib/apiClient';
 import { ENDPOINTS } from '@/lib/fieldEndpoints';
 import { fetchAllEmployees, type EmployeeLite } from '@/lib/employeeClient';
 import ItemPickerPad from "@/components/ItemPickerPad";
+import QtyPad from "@/components/QtyPad";
+
 
 
 type MenuItemLite = { id: number; name: string; price?: number | null };
@@ -109,6 +111,7 @@ export default function FieldDispatchPage() {
     { key: makeId(), itemId: 0, priceEach: 0, qty: 1 },
   ]);
 
+  const [editingQtyKey, setEditingQtyKey] = useState<string | null>(null);
 
   const [busyCreate, setBusyCreate] = useState(false);
   const [msgCreate, setMsgCreate] = useState<string | null>(null);
@@ -493,33 +496,16 @@ export default function FieldDispatchPage() {
               key={r.key}
               className="grid grid-cols-1 md:grid-cols-12 gap-2 rounded-xl border border-slate-200 bg-white p-2"
             >
-              {/* Item select */}
+              {/* Item (selected via pad) */}
               <div className="md:col-span-6">
                 <div className="text-xs text-slate-500 mb-1">Item</div>
-                <select
-                  className="border border-slate-200 rounded-lg px-3 py-2 w-full text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
-                  value={r.itemId || ''}
-                  onChange={(e) => {
-                    const itemId = Number(e.target.value);
-                    const found = menuItems.find((mi) => mi.id === itemId);
-                    const priceEach = Number(found?.price ?? 0);
-                    setRows((prev) =>
-                      prev.map((p) =>
-                        p.key === r.key ? { ...p, itemId, priceEach } : p,
-                      ),
-                    );
-                  }}
-                  disabled={!token || busyItems}
-                >
-                  <option value="">Select item…</option>
-                  {menuItems.map((mi) => (
-                    <option key={mi.id} value={mi.id}>
-                      {mi.name}
-                      {mi.price != null ? ` — ${fmtKES(mi.price)}` : ''}
-                    </option>
-                  ))}
-                </select>
+                <div className="border border-slate-200 rounded-lg px-3 py-2 text-sm bg-slate-50">
+                  {r.itemId
+                    ? menuItems.find((m) => m.id === r.itemId)?.name ?? `Item #${r.itemId}`
+                    : 'Tap above to pick item'}
+                </div>
               </div>
+
 
               {/* PriceEach */}
               <div className="md:col-span-2">
@@ -544,20 +530,14 @@ export default function FieldDispatchPage() {
               {/* Qty */}
               <div className="md:col-span-2">
                 <div className="text-xs text-slate-500 mb-1">Qty</div>
-                <input
-                  type="number"
-                  className="border border-slate-200 rounded-lg px-3 py-2 w-full text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
-                  value={r.qty}
-                  min={1}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    setRows((prev) =>
-                      prev.map((p) =>
-                        p.key === r.key ? { ...p, qty: v } : p,
-                      ),
-                    );
-                  }}
-                />
+                <button
+                  type="button"
+                  onClick={() => setEditingQtyKey(r.key)}
+                  className="w-full border border-slate-200 rounded-lg px-3 py-3 text-lg font-semibold bg-slate-50 hover:bg-slate-100"
+                >
+                  {r.qty}
+                </button>
+
               </div>
 
               {/* Line total */}
@@ -628,6 +608,20 @@ export default function FieldDispatchPage() {
           </div>
         </div>
       </div>
+      {editingQtyKey && (
+        <QtyPad
+          value={rows.find((r) => r.key === editingQtyKey)?.qty ?? 1}
+          onConfirm={(qty) => {
+            setRows((prev) =>
+              prev.map((r) =>
+                r.key === editingQtyKey ? { ...r, qty } : r
+              )
+             );
+             setEditingQtyKey(null);
+            }}
+            onClose={() => setEditingQtyKey(null)}
+          />
+        )}
     </div>
   );
 }
