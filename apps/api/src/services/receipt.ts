@@ -77,6 +77,20 @@ const fmtMoney = (n: number, currency: string) =>
 
 const nl = "\n";
 
+
+function formatNairobiDateTime(input: string | number | Date) {
+  return new Date(input).toLocaleString("en-KE", {
+    timeZone: "Africa/Nairobi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+
 /* =========================
    TEXT (PRINTER SOURCE)
 ========================= */
@@ -101,7 +115,8 @@ export function buildReceiptText({
     order.branch?.displayName ??
     "Globe Organic Kitchen";
 
-  const createdAt = new Date(order.createdAt).toLocaleString("en-KE");
+  const createdAt = formatNairobiDateTime(order.createdAt);
+
 
   const sep = repeat("-", width);
 

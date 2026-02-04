@@ -11,8 +11,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, getApiUrl } from "@/lib/api"; // correct path
 import PinPad from "@/components/PinPad";
 import ItemPickerPad from "@/components/ItemPickerPad";
+import QtyPad from "@/components/QtyPad";
 import PrintReceiptButton from "@/components/PrintReceiptButton";
 import { printOrderReceipt } from "@/services/orders";
+
 //import { openHtmlAndPrint } from "@/utils/openHtmlAndPrint";
 
 // Namespace import to avoid TS named-export issues and allow runtime resolution.
@@ -250,6 +252,8 @@ export default function DailySalesPage() {
   const [itemId, setItemId] = React.useState<number>(0);
   const [itemQuery, setItemQuery] = React.useState<string>("");
   const [qty, setQty] = React.useState<number>(1);
+  const [showQtyPad, setShowQtyPad] = React.useState(false);
+
   const [unitPrice, setUnitPrice] = React.useState<number>(0);
   const [unit, setUnit] = React.useState<string>("unit"); // default 'unit'
   const [tableCode, setTableCode] = React.useState<string>("");
@@ -686,31 +690,6 @@ export default function DailySalesPage() {
     },
   });
 
-  const mReopenShift = useMutation({
-    mutationFn: async () => {
-      if (!shift?.id) throw new Error("No shift selected.");
-      return SalesApi.reopenShift(Number(shift.id), "resume selling from UI");
-    },
-    onSuccess: (reopened: any) => {
-      setShift({
-        id: Number(reopened.id),
-        date: String(reopened.date ?? (reopened as any).openedAt ?? todayStr()).slice(0, 10),
-        employeeId: Number(reopened.employeeId),
-        status: reopened.closedAt ? "CLOSED" : "OPEN",
-        closedAt: reopened.closedAt ?? null,
-        cashExpected: Number((reopened as any).netSales ?? (reopened as any).grossSales ?? 0),
-        cashReceived: Number((reopened as any).cashRemit ?? 0),
-        shortOver: 0,
-        lines: [],
-      } as any);
-
-      if (reopened.employeeId) setEmployeeId(Number(reopened.employeeId));
-
-      qc.invalidateQueries({ queryKey: ["daily-sales", "shifts", todayStr()] });
-      qc.invalidateQueries({ queryKey: ["daily-sales", "summary", reopened.id] });
-    },
-  });
-
   const mSaveCashup = useMutation({
     mutationFn: async () => {
       if (!shift?.id) throw new Error("No shift to save.");
@@ -757,52 +736,44 @@ export default function DailySalesPage() {
   });
 
 
-   const mCreateOrderFromShift = useMutation({
-  mutationFn: async () => {
-    if (!shift?.id) throw new Error("No shift");
+    const mCreateOrderFromShift = useMutation({
+      mutationFn: async () => {
+        if (!shift?.id) throw new Error("No shift");
 
-    const res = await api.post(`/orders/from-shift/${shift.id}`, {
-      employeeId: shift.employeeId,
+        const res = await api.post(`/orders/from-shift/${shift.id}`, {
+          employeeId: shift.employeeId,
+        });
+
+
+        const orderId = res.data?.id;
+
+          if (!orderId) {
+            throw new Error("Order ID missing from server response");
+          }
+
+           return { orderId };
+      },
+   });
+
+   const mPrintOrder = useMutation({
+      mutationFn: async (orderId: number) => {
+        const res = await api.post(`/orders/${orderId}/print`, {
+          copies: "customer",
+          sendToPrinter: true,
+       });
+       return res.data;
+      },
+      onError: (err) => {
+        console.error("Order print failed", err);
+        alert("Failed to print receipt");
+      },
     });
 
-
-    const orderId = res.data?.id;
-
-    if (!orderId) {
-      throw new Error("Order ID missing from server response");
+    async function handlePrintBeforeClose() {
+      const { orderId } = await mCreateOrderFromShift.mutateAsync();
+      await mPrintOrder.mutateAsync(orderId);
     }
 
-    return { orderId };
-  },
-});
-
-
-
-     const mPrintOrder = useMutation({
-  mutationFn: async (orderId: number) => {
-    const res = await api.post(`/orders/${orderId}/print`, {
-      copies: "customer",
-      sendToPrinter: true, // ESC/POS
-    });
-    return res.data;
-  },
-
-  onSuccess: () => {
-    
-  },
-
-  onError: (err) => {
-    console.error("Order print failed", err);
-    alert("Failed to print receipt");
-  },
-});
-
-
-
-async function handlePrintBeforeClose() {
-  const { orderId } = await mCreateOrderFromShift.mutateAsync();
-  await mPrintOrder.mutateAsync(orderId);
-}
 
 
   /* ---------- derived ---------- */
@@ -961,17 +932,19 @@ async function handlePrintBeforeClose() {
             </button>
           )}
 
-          {shift && isClosed && (
-            <button
-              type="button"
-              onClick={() => mReopenShift.mutate()}
-              disabled={mReopenShift.isPending}
-              className="inline-flex items-center gap-2 rounded-full border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 shadow-sm hover:bg-amber-100 disabled:opacity-60"
-            >
-              <History className="h-4 w-4" />
-              <span>{mReopenShift.isPending ? "Reopening…" : "Reopen Shift"}</span>
-            </button>
-          )}
+          {/* Reopen disabled intentionally */}
+
+          {/*</div>{shift && isClosed && (*/}
+            {/*<button*/}
+              {/*type="button"*/}
+              {/*onClick={() => mReopenShift.mutate()}*/}
+             {/*</div> disabled={mReopenShift.isPending}*/}
+             {/*</div> className="inline-flex items-center gap-2 rounded-full border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 shadow-sm hover:bg-amber-100 disabled:opacity-60"*/}
+            {/*>*/}
+              {/*<History className="h-4 w-4" />*/}
+              {/*<span>{mReopenShift.isPending ? "Reopening…" : "Reopen Shift"}</span>*/}
+           {/*</button>*/}
+          {/*)}*/}
 
           <button
             type="button"
@@ -983,19 +956,16 @@ async function handlePrintBeforeClose() {
             <span>{mSaveCashup.isPending ? "Saving…" : "Save for Cashier"}</span>
           </button>
 
-
-
           <button
             type="button"
-             onClick={handlePrintBeforeClose}
-             disabled={mCreateOrderFromShift.isPending || mPrintOrder.isPending}
-              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 disabled:opacity-60"
+            onClick={handlePrintBeforeClose}
+            disabled={!shift || isClosed || mCreateOrderFromShift.isPending}
+            className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 disabled:opacity-60"
           >
             <Printer className="h-4 w-4" />
-             {(mCreateOrderFromShift.isPending || mPrintOrder.isPending)
-              ? "Printing…"
-           : "Print Receipt"}
-          </button>
+            {mCreateOrderFromShift.isPending ? "Printing…" : "Print Receipt"}
+        </button>
+
 
         </div>
       </div>
@@ -1063,12 +1033,13 @@ async function handlePrintBeforeClose() {
                   <button
                     type="button"
                     onClick={handlePrintBeforeClose}
-                    disabled={mCreateOrderFromShift.isPending || mPrintOrder.isPending}
+                    disabled={!shift || isClosed || mCreateOrderFromShift.isPending}
                     className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 disabled:opacity-60"
-                   >
+                  >
                     <Printer className="h-4 w-4" />
-                    {mPrintOrder.isPending ? "Printing…" : "Print Receipt"}
+                    {mCreateOrderFromShift.isPending ? "Printing…" : "Print Receipt"}
                   </button>
+
                )}
 
                 <button
@@ -1081,17 +1052,17 @@ async function handlePrintBeforeClose() {
                   <span>{mCloseShift.isPending ? "Closing…" : "Close Shift"}</span>
                 </button>
 
-                {shift && (
-                  <button
-                    type="button"
-                    onClick={() => mReopenShift.mutate()}
-                    disabled={mReopenShift.isPending}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800 shadow-sm hover:bg-amber-100 disabled:opacity-60"
-                  >
-                    <History className="h-4 w-4" />
-                    <span>Reopen this shift</span>
-                  </button>
-                )}
+                 {/* Reopen shift disabled – shifts must be opened fresh */}
+                {/*{shift && (*/}
+                  {/*<button*/}
+                    {/*type="button"*/}
+                    {/*onClick={() => mReopenShift.mutate()}*/}
+                    {/*disabled={mReopenShift.isPending}
+                    {/*className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800 shadow-sm hover:bg-amber-100 disabled:opacity-60"*/}
+                  {/*>*/}
+                    {/*<History className="h-4 w-4" />*/}
+                    {/*<span>Reopen this shift</span>*/}
+                  {/*</button>*/}
               </div>
             </div>
           </div>
@@ -1414,17 +1385,15 @@ async function handlePrintBeforeClose() {
                 {/* Qty */}
                 <div>
                   <label htmlFor="qty" className="text-xs font-semibold text-slate-600 uppercase tracking-wide">Qty</label>
-                  <input
-                    id="qty"
-                    type="number"
-                    inputMode="decimal"
-                    min={0.01}
-                    step="0.01"
-                    value={qty}
-                    onChange={(e) => setQty(Number(e.target.value))}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm md:text-base text-slate-900 shadow-inner focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                  <button
+                    type="button"
+                    onClick={() => setShowQtyPad(true)}
                     disabled={!shift || isClosed}
-                  />
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-4 text-xl font-bold text-slate-900 shadow-inner hover:bg-slate-100 disabled:opacity-60"
+                  >
+                    {qty}
+                  </button>
+
                 </div>
 
                 {/* Unit */}
@@ -1598,6 +1567,16 @@ async function handlePrintBeforeClose() {
           {isFetching && shift && <p className="mt-2 text-xs text-slate-500">Refreshing summary…</p>}
         </div>
       </div>
+      {showQtyPad && (
+        <QtyPad
+          value={qty}
+          onConfirm={(v) => {
+            setQty(v);
+            setShowQtyPad(false);
+          }}
+          onClose={() => setShowQtyPad(false)}
+        />
+      )}
     </DashboardShell>
   );
 }
