@@ -92,8 +92,6 @@ React.useEffect(() => {
   setToken(t);
 }, []);
 
-const api = makeApi(token ?? undefined);
-
 
   /* -------------------- employees (FIELD only) -------------------- */
   const [emps, setEmps] = useState<EmployeeLite[]>([]);
@@ -103,26 +101,30 @@ const api = makeApi(token ?? undefined);
   const [waiterId, setWaiterId] = useState<number | ''>('');
 
   useEffect(() => {
-    async function loadEmployees() {
-      setBusyEmps(true);
-      setErrEmps(null);
-      try {
-        if (!token) return;
-        const list = await fetchAllEmployees(api, { type: 'FIELD' });
-        const normalized = list.map((e) => ({
-          ...e,
-          type: e.type ?? undefined,
-        })) as EmployeeLite[];
-        setEmps(normalized);
-      } catch (e: unknown) {
-        const msg = e instanceof Error ? e.message : 'Failed to load employees';
-        setErrEmps(msg);
-      } finally {
-        setBusyEmps(false);
-      }
+  if (!token) return;
+
+  async function loadEmployees() {
+    setBusyEmps(true);
+    setErrEmps(null);
+    try {
+      const api = makeApi(token);
+      const list = await fetchAllEmployees(api, { type: 'FIELD' });
+      const normalized = list.map((e) => ({
+        ...e,
+        type: e.type ?? undefined,
+      })) as EmployeeLite[];
+      setEmps(normalized);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Failed to load employees';
+      setErrEmps(msg);
+    } finally {
+      setBusyEmps(false);
     }
-    void loadEmployees();
-  }, [api, token]);
+  }
+
+  void loadEmployees();
+}, [token]); // ✅ ONLY token
+
 
   const filteredEmps = empQuery
     ? emps.filter((e) =>
@@ -137,6 +139,7 @@ const api = makeApi(token ?? undefined);
     async function loadMenuNames() {
       if (!token) return;
       try {
+        const api = makeApi(token);
         const resp = await api.get<unknown>(ENDPOINTS.menuItemsQuick);
         const arr: RawMenuItem[] = Array.isArray(resp)
           ? (resp as RawMenuItem[])
@@ -163,7 +166,7 @@ const api = makeApi(token ?? undefined);
       }
     }
     void loadMenuNames();
-  }, [api, token]);
+  }, [token]);
 
   /* -------------------- today’s dispatch lines for this waiter -------------------- */
   const [lines, setLines] = useState<DispatchLine[]>([]);
@@ -182,9 +185,11 @@ const api = makeApi(token ?? undefined);
     setBusyLines(true);
     setErrLines(null);
     try {
+      const api = makeApi(token);
       const resp = await api.get<unknown>(
         ENDPOINTS.dispatchListToday(Number(forWaiterId)),
       );
+
       const raw: RawDispatchLine[] = Array.isArray(resp)
         ? (resp as RawDispatchLine[])
         : Array.isArray((resp as { data?: unknown })?.data)
@@ -277,7 +282,7 @@ const api = makeApi(token ?? undefined);
     if (!token || !waiterId) return;
     void refreshLines(Number(waiterId));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, token, waiterId, menuNameById]); // re-map names when menu map arrives
+  }, [token, waiterId]); // re-map names when menu map arrives
 
   /* -------------------- helpers -------------------- */
   function computeQtySold(line: DispatchLine, f: ReturnInput) {
@@ -300,7 +305,7 @@ const api = makeApi(token ?? undefined);
     const f = form[line.id];
     if (!f || !f.shortCash || f.shortCash <= 0) return;
     try {
-      await api.post(ENDPOINTS.salaryDeductions, {
+      await makeApi(token).post(ENDPOINTS.salaryDeductions, {
         employeeId: Number(line.waiterId),
         amount: Number(f.shortCash),
         reason: 'LOSS',
@@ -314,6 +319,7 @@ const api = makeApi(token ?? undefined);
   }
 
   async function saveReturn(line: DispatchLine) {
+    const scrollY = window.scrollY;
     const f = form[line.id];
     if (!f) return;
 
@@ -345,6 +351,8 @@ const api = makeApi(token ?? undefined);
 
     try {
       // 1) Create FieldReturn
+      const api = makeApi(token);
+
       await api.post(ENDPOINTS.returnCreateForDispatch(line.id), {
         qtyReturned: Number(f.qtyReturned || 0),
         lossQty: Number(f.lossQty || 0),
@@ -352,15 +360,24 @@ const api = makeApi(token ?? undefined);
         note: f.note || null,
       });
 
+
       // 2) Optional short cash → SalaryDeduction
       if (f.shortCash && f.shortCash > 0) {
         await saveShortCashOnly(line);
       }
 
-      // 3) Refresh lines
-      if (waiterId) {
-        await refreshLines(Number(waiterId));
-      }
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: scrollY, behavior: 'auto' });
+      });
+
+      setLines((prev) =>
+        prev.map((l) =>
+          l.id === line.id
+           ? { ...l, returned: true }
+            : l
+        )
+      );
+
     } catch (e: unknown) {
       const msgStr = e instanceof Error ? e.message : '';
       if (msgStr.includes('duplicate_return')) {

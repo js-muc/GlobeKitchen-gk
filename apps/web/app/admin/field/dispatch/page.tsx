@@ -102,15 +102,14 @@ export default function FieldDispatchPage() {
   const [itemQuery, setItemQuery] = useState('');
   const [showItemPad, setShowItemPad] = useState(false);
 
+  const [busyPrint, setBusyPrint] = useState(false);
+  const [msgPrint, setMsgPrint] = useState<string | null>(null);
 
 
   /* -------------------- form -------------------- */
   const [waiterId, setWaiterId] = useState<number | ''>('');
   const [note, setNote] = useState<string>('');
-  const [rows, setRows] = useState<Row[]>([
-    { key: makeId(), itemId: 0, priceEach: 0, qty: 1 },
-  ]);
-
+  const [rows, setRows] = useState<Row[]>([]);
   const [editingQtyKey, setEditingQtyKey] = useState<string | null>(null);
 
   const [busyCreate, setBusyCreate] = useState(false);
@@ -233,12 +232,8 @@ export default function FieldDispatchPage() {
     : emps;
 
   function addLine() {
-    setRows((prev) => [
-     ...prev,
-     { key: makeId(), itemId: 0, priceEach: 0, qty: 1 },
-    ]);
+    setShowItemPad(true);
   }
-
 
   function removeLine(key: string) {
     setRows((prev) => (prev.length <= 1 ? prev : prev.filter((r) => r.key !== key)));
@@ -291,6 +286,32 @@ export default function FieldDispatchPage() {
       ];
     });
   }
+
+  type DispatchOrderResponse = {
+    orderId: number;
+  };
+
+
+  async function printDispatchReceipt(orderId: number) {
+    setBusyPrint(true);
+    setMsgPrint(null);
+
+    try {
+      await api.post(`/orders/${orderId}/print`, {
+        copies: "customer",
+        sendToPrinter: true,
+      });
+
+    setMsgPrint("Receipt sent to printer ✅");
+  } catch (err) {
+    setMsgPrint(
+      err instanceof Error ? err.message : "Failed to print receipt"
+    );
+  } finally {
+    setBusyPrint(false);
+  }
+}
+
 
 
   /* ==================== SUBMIT ==================== */
@@ -350,6 +371,22 @@ export default function FieldDispatchPage() {
         }
       }
 
+      // ✅ STEP 2: PRINT RECEIPT (only after success)
+      // 🔑 STEP 2: CREATE ORDER SNAPSHOT FOR PRINTING
+      const payloadItems = valid.map((v) => ({
+        itemId: v.itemId,
+        name: menuItems.find((m) => m.id === v.itemId)?.name ?? "Item",
+        qty: v.qty,
+        unitPrice: v.price,
+      }));
+
+      await api.post("/field-dispatch/print", {
+        waiterId,
+       items: payloadItems,
+      });
+
+      setMsgPrint("Dispatch note printed ✅");
+
       setMsgCreate(
         createdIds.length
           ? `Dispatch created: ${createdIds.length} line(s) (IDs: ${createdIds.join(
@@ -358,6 +395,7 @@ export default function FieldDispatchPage() {
           : 'Dispatch created.',
       );
 
+       
       // reset form (keep selected waiter)
       setRows([
         { key: makeId(), itemId: 0, priceEach: 0, qty: 1 },
@@ -491,76 +529,81 @@ export default function FieldDispatchPage() {
         </div>
 
 
-          {rows.map((r) => (
-            <div
-              key={r.key}
-              className="grid grid-cols-1 md:grid-cols-12 gap-2 rounded-xl border border-slate-200 bg-white p-2"
-            >
-              {/* Item (selected via pad) */}
-              <div className="md:col-span-6">
-                <div className="text-xs text-slate-500 mb-1">Item</div>
-                <div className="border border-slate-200 rounded-lg px-3 py-2 text-sm bg-slate-50">
-                  {r.itemId
-                    ? menuItems.find((m) => m.id === r.itemId)?.name ?? `Item #${r.itemId}`
-                    : 'Tap above to pick item'}
-                </div>
-              </div>
-
-
-              {/* PriceEach */}
-              <div className="md:col-span-2">
-                <div className="text-xs text-slate-500 mb-1">Price</div>
-                <input
-                  type="number"
-                  className="border border-slate-200 rounded-lg px-3 py-2 w-full text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
-                  placeholder="0"
-                  value={Number.isFinite(r.priceEach) ? r.priceEach : 0}
-                  min={0}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    setRows((prev) =>
-                      prev.map((p) =>
-                        p.key === r.key ? { ...p, priceEach: v } : p,
-                      ),
-                    );
-                  }}
-                />
-              </div>
-
-              {/* Qty */}
-              <div className="md:col-span-2">
-                <div className="text-xs text-slate-500 mb-1">Qty</div>
-                <button
-                  type="button"
-                  onClick={() => setEditingQtyKey(r.key)}
-                  className="w-full border border-slate-200 rounded-lg px-3 py-3 text-lg font-semibold bg-slate-50 hover:bg-slate-100"
-                >
-                  {r.qty}
-                </button>
-
-              </div>
-
-              {/* Line total */}
-              <div className="md:col-span-1 grid content-end">
-                <div className="text-xs text-slate-500">Total</div>
-                <div className="font-semibold text-slate-900">
-                  {fmtKES(lineTotal(r))}
-                </div>
-              </div>
-
-              {/* Remove */}
-              <div className="md:col-span-1 grid content-end">
-                <button
-                  type="button"
-                  className="rounded-lg border border-slate-300 px-3 py-2 w-full text-xs sm:text-sm hover:bg-slate-50 disabled:opacity-50"
-                  onClick={() => removeLine(r.key)}
-                  disabled={rows.length === 1}
-                >
-                  Remove
-                </button>
-              </div>
+          {rows.length === 0 ? (
+            <div className="text-sm text-slate-400 italic py-4 text-center">
+              No items added yet. Tap above to pick an item.
             </div>
-          ))}
+          ) : (
+            rows.map((r) => (
+              <div
+                key={r.key}
+                className="grid grid-cols-1 md:grid-cols-12 gap-2 rounded-xl border border-slate-200 bg-white p-2"
+              >
+                {/* Item (selected via pad) */}
+                <div className="md:col-span-6">
+                  <div className="text-xs text-slate-500 mb-1">Item</div>
+                  <div className="border border-slate-200 rounded-lg px-3 py-2 text-sm bg-slate-50">
+                    {r.itemId
+                      ? menuItems.find((m) => m.id === r.itemId)?.name ??
+                        `Item #${r.itemId}`
+                      : 'Tap above to pick item'}
+                  </div>
+                </div>
+
+                {/* PriceEach */}
+                <div className="md:col-span-2">
+                  <div className="text-xs text-slate-500 mb-1">Price</div>
+                  <input
+                    type="number"
+                    className="border border-slate-200 rounded-lg px-3 py-2 w-full text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+                    placeholder="0"
+                    value={Number.isFinite(r.priceEach) ? r.priceEach : 0}
+                    min={0}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setRows((prev) =>
+                        prev.map((p) =>
+                          p.key === r.key ? { ...p, priceEach: v } : p
+                        )
+                      );
+                    }}
+                  />
+               </div>
+
+               {/* Qty */}
+                <div className="md:col-span-2">
+                  <div className="text-xs text-slate-500 mb-1">Qty</div>
+                  <button
+                    type="button"
+                    onClick={() => setEditingQtyKey(r.key)}
+                    className="w-full border border-slate-200 rounded-lg px-3 py-3 text-lg font-semibold bg-slate-50 hover:bg-slate-100"
+                  >
+                    {r.qty}
+                  </button>
+                </div>
+
+               {/* Line total */}
+                <div className="md:col-span-1 grid content-end">
+                  <div className="text-xs text-slate-500">Total</div>
+                  <div className="font-semibold text-slate-900">
+                    {fmtKES(lineTotal(r))}
+                  </div>
+                </div>
+
+                {/* Remove */}
+                <div className="md:col-span-1 grid content-end">
+                  <button
+                    type="button"
+                    className="rounded-lg border border-slate-300 px-3 py-2 w-full text-xs sm:text-sm hover:bg-slate-50 disabled:opacity-50"
+                    onClick={() => removeLine(r.key)}
+                    disabled={rows.length === 1}
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <button
@@ -598,6 +641,14 @@ export default function FieldDispatchPage() {
           >
             {busyCreate ? 'Saving…' : 'Create Dispatch'}
           </button>
+
+          {msgPrint && (
+            <div className="text-sm text-slate-600 max-w-xl break-words">
+              {msgPrint}
+            </div>
+          )}
+
+
           {msgCreate && (
             <div className="text-sm text-slate-600 max-w-xl break-words">
               {msgCreate}

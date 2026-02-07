@@ -188,7 +188,7 @@ export default function DashboardPage() {
 
             {/* 🔁 UPDATED: route to Field Hub */}
             <Link
-              href="/admin/field"
+              href="/admin/field/dispatch"
               className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
             >
               <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">

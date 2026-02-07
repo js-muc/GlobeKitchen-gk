@@ -235,7 +235,7 @@ model SaleLine {
 
 model Order {
   id            Int        @id @default(autoincrement())
-  shiftId       Int
+  shiftId       Int?
   employeeId    Int
   tableCode     String?
   waiterType    WaiterType
@@ -246,7 +246,7 @@ model Order {
   createdAt     DateTime   @default(now())
   closedAt      DateTime?
 
-  shift    Shift       @relation(fields: [shiftId], references: [id])
+  shift    Shift?   @relation(fields: [shiftId], references: [id], onDelete: SetNull)    
   employee Employee    @relation(fields: [employeeId], references: [id])
   items    OrderItem[]
 

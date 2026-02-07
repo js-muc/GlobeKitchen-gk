@@ -6,22 +6,17 @@ import { buildReceiptBundle } from '../services/receipt.js';
 import type { ReceiptCopy } from '../services/receipt.js';
 import { getPrinterFromEnv } from '../services/printer.js';
 import { createOrderFromShift } from '../services/orders.fromShift.js';
+import { createOrderFromDispatch } from "../services/orders.fromDispatch.js";
+
 
 // Be flexible with whatever your auth file exports
-import * as authModule from '../middlewares/auth.js';
+import { requireAdmin } from '../middlewares/auth.js';
+
 
 const prisma = new PrismaClient();
 const router = Router();
 
-/** Resolve whatever the auth module exports into a RequestHandler (or a no-op). */
-const authMiddleware: RequestHandler =
-  // @ts-ignore
-  (authModule as any).authMiddleware ??
-  // @ts-ignore
-  (authModule as any).auth ??
-  // @ts-ignore
-  (authModule as any).default ??
-  ((req, _res, next) => next());
+const publicAccess: RequestHandler = (_req, _res, next) => next();
 
 /** If your Prisma model is named differently, set it here. */
 const MODEL_NAME = 'order' as const;
@@ -31,10 +26,12 @@ const BodySchema = z.object({
   sendToPrinter: z.boolean().optional().default(false),
 });
 
+
 /* ============================================================
    CREATE ORDER FROM SHIFT
 ============================================================ */
-router.post('/from-shift/:shiftId', authMiddleware, async (req, res) => {
+router.post('/from-shift/:shiftId', requireAdmin, async (req, res) => {
+
   try {
     const shiftId = Number(req.params.shiftId);
     if (!Number.isFinite(shiftId)) {
@@ -56,9 +53,39 @@ router.post('/from-shift/:shiftId', authMiddleware, async (req, res) => {
 });
 
 /* ============================================================
+   CREATE ORDER FROM FIELD DISPATCH
+============================================================ */
+router.post("/from-dispatch", publicAccess, async (req, res) => {
+  try {
+    const { waiterId, items } = req.body ?? {};
+
+    if (!waiterId || !Array.isArray(items) || !items.length) {
+      return res.status(400).json({ error: "Invalid dispatch payload" });
+    }
+
+    const order = await createOrderFromDispatch({
+      waiterId: Number(waiterId),
+      items,
+    });
+
+    return res.json({
+      ok: true,
+      orderId: order.id,
+    });
+  } catch (err: any) {
+    console.error("[orders.from-dispatch]", err);
+    return res.status(400).json({
+      error: err?.message ?? "Failed to create dispatch order",
+    });
+  }
+});
+
+
+/* ============================================================
    PRINT ORDER RECEIPT (ORDER-BASED)
 ============================================================ */
-router.post('/:id/print', authMiddleware, async (req, res) => {
+router.post('/:id/print', publicAccess, async (req, res) => {
+
   console.log('[orders.print] ROUTE HIT', req.body);
 
   try {
@@ -152,10 +179,13 @@ router.post('/:id/print', authMiddleware, async (req, res) => {
 
     for (const copy of copyList) {
         const bundle = buildReceiptBundle({
-         order: normalizedOrder,
-         options: {
-           copy,
-           businessName: "GLOBE ORGANIC KITCHEN",
+  order: normalizedOrder,
+  options: {
+    copy,
+    businessName:
+      order.waiterType === "FIELD"
+        ? "FIELD DISPATCH NOTE"
+        : "GLOBE ORGANIC KITCHEN",
            currency: 'KES',
            taxLabel: 'VAT',
            widthChars: 48,

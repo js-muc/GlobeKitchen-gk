@@ -10,6 +10,8 @@ import morgan from "morgan";
 import routes from "./routes/index.js";
 import * as dailySalesRouter from "./routes/dailySales.js";
 import shiftsRouter from "./routes/shifts.js";
+import fieldDispatchPrintRouter from "./routes/field-dispatch.print.js";
+
 
 
 
@@ -21,6 +23,12 @@ import { openapiSpec } from "./docs/openapi.js";
 import { ENV } from "./config/env.js";
 
 const app = express();
+
+app.use((req, _res, next) => {
+  console.log("INCOMING:", req.method, req.url);
+  next();
+});
+
 
 /* =========================
    Core & Security Middlewares
@@ -188,7 +196,12 @@ app.use(
    - This mounts other /api routes (auth, users, etc.)
 ========================= */
 const routesHandler: any = (routes as any)?.default ?? routes;
+// ✅ PUBLIC FIELD DISPATCH PRINT FIRST
+app.use("/api/field-dispatch", fieldDispatchPrintRouter);
+
+// 🔐 EVERYTHING ELSE
 app.use("/api", routesHandler);
+
 
 /* =========================
    404 fallback

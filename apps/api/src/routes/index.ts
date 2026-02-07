@@ -8,8 +8,10 @@ import employees from "./employees.js";
 import reports from "./reports.js";
 import stockMovements from "./stockMovements.js";
 import tableSales from "./tableSales.js";
-import fieldDispatch from "./fieldDispatch.js";
 import fieldReturn from "./fieldReturn.js";
+import fieldDispatch from "./fieldDispatch.js";
+
+
 // NOTE: dailySalesShiftsCompat was removed — do not import it
 
 // Realtime SSE
@@ -116,7 +118,6 @@ r.use("/employees", adminForMutations, employees);
 /* ===== Admin-protected (back-office only) ===== */
 r.use("/reports", requireAdmin, reports);
 r.use("/table-sales", requireAdmin, tableSales);
-r.use("/field-dispatch", requireAdmin, fieldDispatch);
 r.use("/field-return", requireAdmin, fieldReturn);
 r.use("/salary-deductions", requireAdmin, salaryDeductions);
 r.use("/payroll", requireAdmin, payroll);
@@ -135,6 +136,12 @@ r.use("/field-dispatch/return", fieldDispatchReturn);
 r.use("/field-dispatch/get", fieldDispatchGet);
 r.use("/field-commission/daily", fieldCommissionDaily);
 r.use("/field-commission/monthly", fieldCommissionMonthly);
+// ✅ Public read access (GET /field-dispatch, GET /field-dispatch/today)
+r.use("/field-dispatch", fieldDispatch);
+
+
+
+
 
 /* ===== Field summary (public) ===== */
 r.use("/field", fieldSummary);

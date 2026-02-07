@@ -1,8 +1,6 @@
 // apps/api/src/services/orders.fromShift.ts
 import { PrismaClient, SaleLineStatus } from "@prisma/client";
 
-
-
 const prisma = new PrismaClient();
 /**
  * Create an immutable Order snapshot from a Shift.
@@ -56,7 +54,6 @@ export async function createOrderFromShift(shiftId: number) {
   data: {
     shiftId: shift.id,
     employeeId: shift.employeeId,
-    tableCode: shift.tableCode ?? null,
     waiterType: shift.waiterType,
     subtotal,
     taxTotal: 0,
@@ -76,13 +73,17 @@ export async function createOrderFromShift(shiftId: number) {
   include: { items: true },
 });
 
+
 // 🔑 normalize for receipts
 return {
   ...order,
-  items: order.items.map((i) => ({
-    ...i,
-    quantity: Number(i.qty),   // <-- THIS is the fix
-  })),
+  items: order.items.map((i: {
+  qty: unknown;
+}) => ({
+  ...i,
+  quantity: Number(i.qty),
+}))
+
 };
 }
 
