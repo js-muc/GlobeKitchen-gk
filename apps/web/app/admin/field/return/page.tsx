@@ -21,8 +21,7 @@ type DispatchLine = {
 type ReturnInput = {
   qtyReturned: number;
   lossQty: number;
-  cashCollected: number;
-  shortCash: number;
+  cashCollected: number | ''; // 👈 allow empty
   note: string;
 };
 
@@ -92,7 +91,6 @@ React.useEffect(() => {
   setToken(t);
 }, []);
 
-
   /* -------------------- employees (FIELD only) -------------------- */
   const [emps, setEmps] = useState<EmployeeLite[]>([]);
   const [busyEmps, setBusyEmps] = useState(false);
@@ -124,7 +122,6 @@ React.useEffect(() => {
 
   void loadEmployees();
 }, [token]); // ✅ ONLY token
-
 
   const filteredEmps = empQuery
     ? emps.filter((e) =>
@@ -174,6 +171,13 @@ React.useEffect(() => {
   const [errLines, setErrLines] = useState<string | null>(null);
 
   const [form, setForm] = useState<Record<number, ReturnInput>>({});
+
+  function computeShortfall(line: DispatchLine, f: ReturnInput) {
+    const expected = expectedCash(line, f);
+    const collected = Number(f.cashCollected || 0);
+    const diff = expected - collected;
+    return diff > 0 ? diff : 0;
+  }
 
   function todayISO(d = new Date()) {
     const dt = new Date(d);
@@ -260,7 +264,6 @@ React.useEffect(() => {
               qtyReturned: 0,
               lossQty: 0,
               cashCollected: 0,
-              shortCash: 0,
               note: '',
             };
           }
@@ -301,22 +304,20 @@ React.useEffect(() => {
     return computeLineSales(line, f);
   }
 
-  async function saveShortCashOnly(line: DispatchLine) {
-    const f = form[line.id];
-    if (!f || !f.shortCash || f.shortCash <= 0) return;
+  async function confirmCashShortage(line: DispatchLine) {
     try {
-      await makeApi(token).post(ENDPOINTS.salaryDeductions, {
-        employeeId: Number(line.waiterId),
-        amount: Number(f.shortCash),
-        reason: 'LOSS',
-        note: `Short cash against dispatch #${line.id} (${line.itemName || 'item'})`,
-      });
-      alert('Short cash recorded.');
+      await makeApi(token).post(
+        `/field-dispatch/${line.id}/confirm-shortage`
+      );
+      alert('Cash shortage recorded.');
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Failed to save short cash';
+      const msg =
+        e instanceof Error ? e.message : 'Failed to confirm cash shortage';
       alert(msg);
     }
   }
+
+  
 
   async function saveReturn(line: DispatchLine) {
     const scrollY = window.scrollY;
@@ -325,10 +326,6 @@ React.useEffect(() => {
 
     // if already has a return: only allow short-cash-only helper
     if (line.returned) {
-      if (f.shortCash && f.shortCash > 0) {
-        await saveShortCashOnly(line);
-        return;
-      }
       alert('Return already recorded for this item.');
       return;
     }
@@ -337,8 +334,7 @@ React.useEffect(() => {
     if (
       f.qtyReturned < 0 ||
       f.lossQty < 0 ||
-      f.cashCollected < 0 ||
-      f.shortCash < 0
+      Number(f.cashCollected || 0) < 0
     ) {
       alert('Values cannot be negative.');
       return;
@@ -360,11 +356,7 @@ React.useEffect(() => {
         note: f.note || null,
       });
 
-
-      // 2) Optional short cash → SalaryDeduction
-      if (f.shortCash && f.shortCash > 0) {
-        await saveShortCashOnly(line);
-      }
+      
 
       requestAnimationFrame(() => {
         window.scrollTo({ top: scrollY, behavior: 'auto' });
@@ -496,7 +488,6 @@ React.useEffect(() => {
                   qtyReturned: 0,
                   lossQty: 0,
                   cashCollected: 0,
-                  shortCash: 0,
                   note: '',
                 };
               const sold = computeQtySold(ln, f);
@@ -585,46 +576,45 @@ React.useEffect(() => {
                     </label>
                     <input
                       type="number"
+                      inputMode="decimal"
                       className="border border-slate-200 rounded-lg px-3 py-2 w-full text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
                       min={0}
-                      value={f.cashCollected}
-                      onChange={(e) =>
+                      value={f.cashCollected === 0 ? '' : f.cashCollected}
+                      onChange={(e) => {
+                        const v = e.target.value;
                         setForm((p) => ({
                           ...p,
                           [ln.id]: {
                             ...p[ln.id],
-                            cashCollected: Number(e.target.value),
+                            cashCollected: v === '' ? '' : Number(v),
                           },
-                        }))
-                      }
+                        }));
+                      }}
+                      placeholder="0"
                       disabled={disabled}
                     />
+
                   </div>
 
                   <div className="md:col-span-3">
-                    <label className="text-xs text-slate-500 mb-1 block">
-                      Short Cash (KES)
-                    </label>
-                    <input
-                      type="number"
-                      className="border border-slate-200 rounded-lg px-3 py-2 w-full text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/60"
-                      min={0}
-                      value={f.shortCash}
-                      onChange={(e) =>
-                        setForm((p) => ({
-                          ...p,
-                          [ln.id]: {
-                            ...p[ln.id],
-                            shortCash: Number(e.target.value),
-                          },
-                        }))
-                      }
-                      disabled={false}
-                    />
-                    <div className="text-[11px] text-amber-700 mt-1">
-                      Creates a LOSS deduction for this waiter.
+                    <div className="text-xs text-slate-500 mb-1">
+                      Cash Shortfall (KES)
                     </div>
+
+                    <div
+                      className={`border rounded-lg px-3 py-2 w-full text-sm ${
+                        computeShortfall(ln, f) > 0
+                          ? 'border-amber-400 bg-amber-50 text-amber-800 font-semibold'
+                          : 'border-slate-200 bg-slate-50 text-slate-600'
+                       }`}
+                  >
+                    {KES(computeShortfall(ln, f))}
                   </div>
+
+                  <div className="text-[11px] text-slate-500 mt-1">
+                    Auto-calculated: Expected Cash − Cash Collected
+                  </div>
+                </div>
 
                   <div className="md:col-span-5">
                     <label className="text-xs text-slate-500 mb-1 block">
@@ -670,12 +660,15 @@ React.useEffect(() => {
                     </button>
                     <button
                       type="button"
-                      className="rounded-lg px-4 py-2 border border-amber-400 text-amber-800 text-xs sm:text-sm bg-amber-50 hover:bg-amber-100 disabled:opacity-50"
-                      onClick={() => void saveShortCashOnly(ln)}
-                      disabled={!waiterId || !(form[ln.id]?.shortCash > 0)}
+                      className="rounded-lg px-4 py-2 border border-amber-400 text-amber-800 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 text-xs sm:text-sm"
+                      onClick={() => confirmCashShortage(ln)}
+                      disabled={computeShortfall(ln, f) <= 0}
+
                     >
-                      Save Short Cash
+                      Confirm Cash Shortage
                     </button>
+
+
                   </div>
                 </div>
               );
@@ -686,3 +679,5 @@ React.useEffect(() => {
     </div>
   );
 }
+
+

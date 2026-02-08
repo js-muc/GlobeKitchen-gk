@@ -114,63 +114,44 @@ router.post('/:id/return', async (req: Request, res: Response) => {
     // ---------- Atomic creation of FieldReturn and related salary deductions ----------
     // ---------- Atomic creation of FieldReturn (deductions created after transaction) ----------
 const fieldReturn = await prisma.$transaction(async (tx) => {
-  // create the FieldReturn record (atomic)
+  // create FieldReturn
   const createdReturn = await tx.fieldReturn.create({
     data: {
       dispatchId,
-      qtyReturned: qRet.toString(),
-      lossQty: lQty.toString(),
-      cashCollected: cash.toString(),
+      qtyReturned: qRet,
+      lossQty: lQty,
+      cashCollected: cash,
       note,
     },
   });
 
-  // return the created FieldReturn from the transaction
+  // compute inside transaction
+  const soldQtyInner = qtyDispatched - qRet - lQty;
+  const soldAmountInner = Number((soldQtyInner * priceEach).toFixed(2));
+  const lossAmount = Number((lQty * priceEach).toFixed(2));
+  const cashShortage = Number(Math.max(0, soldAmountInner - cash).toFixed(2));
+
+  const employeeId = dispatch.waiterId;
+
+  if (!employeeId) {
+    throw new Error("EmployeeId missing for field dispatch return");
+  }
+
+  // item loss deduction
+  if (lossAmount > 0) {
+    await tx.salaryDeduction.create({
+      data: {
+        employeeId,
+        amount: lossAmount,
+        reason: "LOSS",
+        note: `Field dispatch ${dispatchId} - item loss qty=${lQty}`,
+        date: new Date(),
+      },
+    });
+  }
+
   return createdReturn;
 });
-
-// compute deduction amounts (outside transaction, deterministic)
-const lossAmount = Number((lQty * priceEach).toFixed(2)); // amount lost due to missing items
-const soldQtyInner = qtyDispatched - qRet - lQty;
-const soldAmountInner = Number((soldQtyInner * priceEach).toFixed(2));
-const cashShortage = Number(Math.max(0, soldAmountInner - cash).toFixed(2));
-
-// resolve employee id for deductions (robust to different shapes)
-const employeeId =
-  (dispatch as any).waiterId ??
-  (dispatch as any).waiter?.id ??
-  (dispatch as any).employeeId ??
-  undefined;
-
-// create salary deductions using the global prisma client (safe fallback)
-try {
-  if (employeeId && lossAmount > 0) {
-    await prisma.salaryDeduction.create({
-      data: {
-        employeeId: Number(employeeId),
-        amount: lossAmount.toFixed(2),
-        reason: "LOSS",
-        note: `Field dispatch ${dispatchId} - item loss qty=${lQty}; auto-created from field return`,
-        date: new Date(),
-      },
-    });
-  }
-
-  if (employeeId && cashShortage > 0) {
-    await prisma.salaryDeduction.create({
-      data: {
-        employeeId: Number(employeeId),
-        amount: cashShortage.toFixed(2),
-        reason: "LOSS",
-        note: `Field dispatch ${dispatchId} - cash shortage (sold=${soldAmountInner}, collected=${cash}); auto-created from field return`,
-        date: new Date(),
-      },
-    });
-  }
-} catch (err: any) {
-  // If deduction insert fails, log but still return FieldReturn (so we don't lose the return).
-  console.error("Failed to create salary deductions after field return:", err);
-}
 
 // compute commission and respond (outside the transaction)
 const commission = lookupCommissionForAmount(soldAmount);

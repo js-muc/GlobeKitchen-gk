@@ -9,9 +9,12 @@ import React from "react";
 import DashboardShell from "@/components/layout/DashboardShell";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, getApiUrl } from "@/lib/api"; // correct path
+import EmployeePickerPad from "@/components/EmployeePickerPad";
 import PinPad from "@/components/PinPad";
 import ItemPickerPad from "@/components/ItemPickerPad";
 import QtyPad from "@/components/QtyPad";
+import { Lock } from "lucide-react";
+
 import PrintReceiptButton from "@/components/PrintReceiptButton";
 import { printOrderReceipt } from "@/services/orders";
 
@@ -241,6 +244,7 @@ export default function DailySalesPage() {
   /* ---------- state ---------- */
   const [employeeId, setEmployeeId] = React.useState<number>(0);
   const [employeeQuery, setEmployeeQuery] = React.useState<string>("");
+  const [showEmployeePad, setShowEmployeePad] = React.useState(false);
   const [pin, setPin] = React.useState<string>("");
   const [showPinPad, setShowPinPad] = React.useState<boolean>(false);
   const [showItemPad, setShowItemPad] = React.useState(false);
@@ -248,6 +252,8 @@ export default function DailySalesPage() {
   const [shift, setShift] = React.useState<Shift | (Shift & { closedAt?: string | null }) | null>(
     null
   );
+  const [closingShift, setClosingShift] = React.useState(false);
+
 
   const [itemId, setItemId] = React.useState<number>(0);
   const [itemQuery, setItemQuery] = React.useState<string>("");
@@ -687,6 +693,12 @@ export default function DailySalesPage() {
       } catch (e) {
         console.warn("mCloseShift.onSuccess: cache invalidation failed", e);
       }
+      // HARD RESET — correct POS behavior
+      setClosingShift(true);
+
+      setTimeout(() => {
+        window.location.reload();
+      }, 600);
     },
   });
 
@@ -781,6 +793,7 @@ export default function DailySalesPage() {
     (employeeQuery.trim().length > 0 || employeeId > 0) && !mGetOrOpen.isPending;
 
   const isClosed = (shift as any)?.status === "CLOSED" || !!(shift as any)?.closedAt;
+  const isUiLocked = closingShift;
 
   const canAddSale =
     !!shift &&
@@ -959,8 +972,23 @@ export default function DailySalesPage() {
           <button
             type="button"
             onClick={handlePrintBeforeClose}
-            disabled={!shift || isClosed || mCreateOrderFromShift.isPending}
-            className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 disabled:opacity-60"
+            disabled={!shift || isClosed || mCreateOrderFromShift.isPending || isUiLocked}
+            className="
+              inline-flex
+              min-h-[48px]
+              items-center
+              justify-center
+              gap-2
+              rounded-xl
+              border border-slate-300
+              bg-white
+              px-4 py-2.5
+              text-sm font-medium
+              text-slate-800
+              shadow-sm
+              hover:bg-slate-50
+              disabled:opacity-60
+            "
           >
             <Printer className="h-4 w-4" />
             {mCreateOrderFromShift.isPending ? "Printing…" : "Print Receipt"}
@@ -1033,8 +1061,23 @@ export default function DailySalesPage() {
                   <button
                     type="button"
                     onClick={handlePrintBeforeClose}
-                    disabled={!shift || isClosed || mCreateOrderFromShift.isPending}
-                    className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 disabled:opacity-60"
+                    disabled={!shift || isClosed || mCreateOrderFromShift.isPending || isUiLocked}
+                    className="
+                      inline-flex
+                      min-h-[48px]
+                      items-center
+                      justify-center
+                      gap-2
+                      rounded-xl
+                      border border-slate-300
+                      bg-white
+                      px-4 py-2.5
+                      text-sm font-medium
+                      text-slate-800
+                      shadow-sm
+                      hover:bg-slate-50
+                      disabled:opacity-60
+                    "
                   >
                     <Printer className="h-4 w-4" />
                     {mCreateOrderFromShift.isPending ? "Printing…" : "Print Receipt"}
@@ -1045,8 +1088,23 @@ export default function DailySalesPage() {
                 <button
                   type="button"
                   onClick={() => mCloseShift.mutate()}
-                  disabled={!canCloseShift}
-                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-red-700 disabled:opacity-60"
+                  disabled={!canCloseShift || isUiLocked}
+                  className="
+                    inline-flex
+                    min-h-[52px]
+                    items-center
+                    justify-center
+                    gap-2
+                    rounded-2xl
+                    bg-red-600
+                    px-5 py-3
+                    text-sm font-bold
+                    text-white
+                    shadow-md
+                    hover:bg-red-700
+                    ring-2 ring-red-200
+                    disabled:opacity-60
+                  "
                 >
                   <XCircle className="h-4 w-4" />
                   <span>{mCloseShift.isPending ? "Closing…" : "Close Shift"}</span>
@@ -1230,43 +1288,74 @@ export default function DailySalesPage() {
           </div>
 
           {/* Get/Open shift + POS entry */}
-          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-4 shadow-sm">
+          <div
+            className={`
+              relative
+              rounded-2xl border border-slate-200 bg-white px-4 py-4 shadow-sm
+              transition-opacity
+              ${isUiLocked || isClosed
+                ? "opacity-40 grayscale-[0.2] pointer-events-none select-none"
+                : ""
+              }
+           `}
+          >
+          {(isUiLocked || isClosed) && (
+            <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-white/60 backdrop-blur-[1px] pointer-events-auto">
+              <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-center shadow-sm">
+                <div className="text-sm font-semibold text-slate-800">
+                  POS temporarily locked
+                </div>
+                <div className="mt-1 text-xs text-slate-500">
+                  Finishing shift operation…
+                </div>
+              </div>
+            </div>
+         )}
+
             {/* Get/Open shift row */}
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-[2fr_1fr_1fr] items-end mb-3">
               <div className="w-full">
                 <label htmlFor="employeeName" className="text-xs font-semibold text-slate-600 uppercase tracking-wide">
                   Employee
                 </label>
-                <input
-                  id="employeeName"
-                  list="employee-list"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="off"
-                  spellCheck={false}
-                  name="employee-picker"
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm md:text-base text-slate-900 shadow-inner focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
-                  placeholder="type name…"
-                  value={employeeQuery}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setEmployeeQuery(v);
-                    const match = employees.find((emp) => `${emp.name} (#${emp.id})` === v || emp.name === v);
-                    if (match) setEmployeeId(match.id);
-                  }}
-                  onBlur={() => {
-                    const match = employees.find((emp) => `${emp.name} (#${emp.id})` === employeeQuery || emp.name === employeeQuery);
-                    if (match) setEmployeeId(match.id);
-                  }}
-                  disabled={!!shift && (shift as any)?.closedAt == null}
-                  inputMode="text"
-                />
-                <datalist id="employee-list">{employees.map((e) => <option key={e.id} value={`${e.name} (#${e.id})`} />)}</datalist>
+                <button
+                  type="button"
+                  onClick={() => setShowEmployeePad(true)}
+                  disabled={isUiLocked || (!!shift && (shift as any)?.closedAt == null)}
+                  className="
+                    mt-1 w-full
+                    rounded-xl
+                    border border-emerald-300
+                    bg-white
+                    px-4 py-3
+                    text-left
+                    text-sm md:text-base
+                    font-medium text-slate-900
+                    shadow-sm
+                    hover:bg-emerald-50
+                    active:scale-[0.99]
+                    disabled:opacity-50
+                  "
+                >
+
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-2">
+                      {employeeId
+                        ? employees.find((e) => e.id === employeeId)?.name ?? `Employee #${employeeId}`
+                        : "Select employee"}
+
+                      {!!shift && !(shift as any)?.closedAt && (
+                        <Lock className="h-4 w-4 text-slate-400" />
+                      )}
+                    </span>
+
+                    <ChevronDown className="h-4 w-4 text-slate-400" />
+                  </div>
+                </button>
                 <p className="mt-1 text-xs text-slate-500">
-                  {employeeId
-                   ? `Selected ID: ${employeeId}`
-                   : "Only active employees can open shifts"}
+                  Employee is locked while shift is open
                 </p>
+
               </div>
 
               <div className="w-full">
@@ -1277,6 +1366,7 @@ export default function DailySalesPage() {
                 <button
                   type="button"
                   onClick={() => setShowPinPad((s) => !s)}
+                  disabled={isUiLocked}
                   className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-left text-sm text-slate-700 hover:bg-slate-100"
                 >
                  {pin ? "••••" : "Tap to enter PIN"}
@@ -1318,7 +1408,11 @@ export default function DailySalesPage() {
                   disabled={!canGetShift}
                   className="inline-flex min-h-[52px] flex-1 items-center justify-center rounded-xl bg-emerald-600 px-4 py-3 text-sm md:text-base font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
                 >
-                  {mGetOrOpen.isPending ? "Loading..." : "Get / Open Shift"}
+                  {mGetOrOpen.isPending
+                    ? "Opening shift…"
+                    : shift
+                    ? "View Current Shift"
+                    : "Open Shift"}
                 </button>
                 {shift && (
                   <span className="text-xs text-slate-600 sm:self-center sm:text-right">
@@ -1359,14 +1453,18 @@ export default function DailySalesPage() {
                       }
                     }}
                     onBlur={finalizeTypedItem}
-                    disabled={!shift || isClosed}
+                    disabled={!shift || isClosed || isUiLocked}
                     inputMode="search"
-                    onFocus={() => setShowItemPad(true)}
-                    readOnly
+                    onFocus={() => {
+                      if (isUiLocked) return;
+                      setShowItemPad(true);
+                    }}
+
+                    readOnly={!shift || isClosed || isUiLocked}
                   />
 
                   {/*Added lines today */}
-                  {showItemPad && (
+                  {showItemPad && !isUiLocked && (
                     <ItemPickerPad
                       items={itemsCatalog}
                       onPick={(item) => {
@@ -1387,8 +1485,11 @@ export default function DailySalesPage() {
                   <label htmlFor="qty" className="text-xs font-semibold text-slate-600 uppercase tracking-wide">Qty</label>
                   <button
                     type="button"
-                    onClick={() => setShowQtyPad(true)}
-                    disabled={!shift || isClosed}
+                    onClick={() => {
+                      if (isUiLocked) return;
+                      setShowQtyPad(true);
+                    }}
+                    disabled={!shift || isClosed || isUiLocked}
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-4 text-xl font-bold text-slate-900 shadow-inner hover:bg-slate-100 disabled:opacity-60"
                   >
                     {qty}
@@ -1405,7 +1506,7 @@ export default function DailySalesPage() {
                     onChange={(e) => setUnit(e.target.value)}
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm md:text-base text-slate-900 shadow-inner focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
                     placeholder="plate / bottle / glass"
-                    disabled={!shift || isClosed}
+                    disabled={!shift || isClosed || isUiLocked}
                     inputMode="text"
                   />
                 </div>
@@ -1423,7 +1524,7 @@ export default function DailySalesPage() {
                     onChange={(e) => setUnitPrice(Number(e.target.value))}
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm md:text-base text-slate-900 shadow-inner focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
                     placeholder="e.g. 80"
-                    disabled={!shift || isClosed}
+                    disabled={!shift || isClosed || isUiLocked}
                   />
                   <p className="mt-1 text-xs text-slate-500">Auto-filled from menu when you pick an item.</p>
                 </div>
@@ -1447,25 +1548,56 @@ export default function DailySalesPage() {
                     onChange={(e) => setTableCode(e.target.value)}
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm md:text-base text-slate-900 shadow-inner focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
                     placeholder="A6 / A7…"
-                    disabled={!shift || isClosed}
+                    disabled={!shift || isClosed || isUiLocked}
                     inputMode="text"
                   />
                 </div>
                 <div className="flex items-end">
-                  <button type="submit" disabled={!canAddSale} className="w-full min-h-[52px] rounded-xl bg-emerald-600 px-4 py-3 text-sm md:text-base font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60">
-                    {mAddSale.isPending ? "Adding…" : "Add SALE line"}
+                  <button
+                    type="submit"
+                    disabled={!canAddSale || isUiLocked}
+                    className="
+                      w-full
+                      min-h-[56px]
+                      rounded-2xl
+                      bg-emerald-600
+                      px-6 py-4
+                      text-base font-bold
+                      text-white
+                      shadow-md
+                      hover:bg-emerald-700
+                      active:scale-[0.99]
+                      disabled:opacity-50
+                    "
+                  >
+                    {mAddSale.isPending ? "Adding sale…" : "Add SALE"}
                   </button>
                 </div>
               </div>
 
               {/* Inline feedback */}
               <div className="min-h-[1.5rem] pt-1 text-sm">
+              {!shift && (
+                <span className="text-slate-500">
+                  Open a shift to start adding sales.
+                </span>
+              )}
+
+              {shift && !itemId && (
+                <span className="text-slate-500">
+                  Select an item to continue.
+                </span>
+              )}
                 {mAddSale.isError && <span className="text-red-600">Failed to add line. Check values and try again.</span>}
                 {mAddSale.isSuccess && <span className="text-emerald-700">Line added.</span>}
                 {mSaveCashup.isError && <span className="ml-3 text-red-600">Failed to save cash-up. Please try again.</span>}
                 {mSaveCashup.isSuccess && <span className="ml-3 text-emerald-700">Cash-up snapshot saved.</span>}
                 {mCloseShift.isError && <span className="ml-3 text-red-600">Failed to close shift. Please try again.</span>}
-                {mCloseShift.isSuccess && <span className="ml-3 text-emerald-700">Shift closed. Use Get Shift to open a new one.</span>}
+                {closingShift && (
+                  <span className="ml-3 text-emerald-700 font-medium">
+                    Shift closed. Refreshing…
+                  </span>
+                )}
                 {mGetOrOpen.isError && <span className="ml-3 text-red-600">Couldn't get/open a shift. Pick an employee from the list and try again.</span>}
               </div>
             </form>
@@ -1567,8 +1699,8 @@ export default function DailySalesPage() {
           {isFetching && shift && <p className="mt-2 text-xs text-slate-500">Refreshing summary…</p>}
         </div>
       </div>
-      {showQtyPad && (
-        <QtyPad
+      {showQtyPad && !isUiLocked && (
+       <QtyPad
           value={qty}
           onConfirm={(v) => {
             setQty(v);
@@ -1576,6 +1708,29 @@ export default function DailySalesPage() {
           }}
           onClose={() => setShowQtyPad(false)}
         />
+      )}
+      {showEmployeePad && (
+        <EmployeePickerPad
+          employees={employees}
+          onPick={(emp) => {
+            setEmployeeId(emp.id);
+            setEmployeeQuery(emp.name);
+            setShowEmployeePad(false);
+          }}
+          onClose={() => setShowEmployeePad(false)}
+        />
+      )}
+      {closingShift && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/20 backdrop-blur-sm">
+          <div className="rounded-2xl bg-white px-6 py-5 shadow-xl text-center">
+            <div className="text-lg font-semibold text-slate-900">
+              Closing shift…
+            </div>
+            <div className="mt-2 text-sm text-slate-600">
+              Please wait
+            </div>
+          </div>
+        </div>
       )}
     </DashboardShell>
   );

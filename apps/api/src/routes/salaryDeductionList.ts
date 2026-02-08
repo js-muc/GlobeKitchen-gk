@@ -1,3 +1,4 @@
+//C:\Users\Administrator\Desktop\GlobeKitchen-gk\apps\api\src\routes\salaryDeductionList.ts
 import { Router, Request, Response } from "express";
 import { PrismaClient, DeductionReason } from "@prisma/client";
 

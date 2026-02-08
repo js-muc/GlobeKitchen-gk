@@ -10,7 +10,7 @@ import stockMovements from "./stockMovements.js";
 import tableSales from "./tableSales.js";
 import fieldReturn from "./fieldReturn.js";
 import fieldDispatch from "./fieldDispatch.js";
-
+import fieldDispatchConfirmShortage from "./fieldDispatchConfirmShortage.js";
 
 // NOTE: dailySalesShiftsCompat was removed — do not import it
 
@@ -138,8 +138,7 @@ r.use("/field-commission/daily", fieldCommissionDaily);
 r.use("/field-commission/monthly", fieldCommissionMonthly);
 // ✅ Public read access (GET /field-dispatch, GET /field-dispatch/today)
 r.use("/field-dispatch", fieldDispatch);
-
-
+r.use("/field-dispatch", fieldDispatchConfirmShortage);
 
 
 
