@@ -131,7 +131,7 @@ export default function DashboardPage() {
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {/* Only one Link wrapper per card; QuickAction is presentational */}
             <Link
-              href="/employees"
+              href="/admin/employees"
               className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
             >
               <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">
@@ -173,7 +173,7 @@ export default function DashboardPage() {
             </Link>
 
             <Link
-              href="/menu"
+              href="/admin/menu"
               className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
             >
               <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">
@@ -202,7 +202,7 @@ export default function DashboardPage() {
             </Link>
 
             <Link
-              href="/payroll"
+              href="/admin/payroll"
               className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
             >
               <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">

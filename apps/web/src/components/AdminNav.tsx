@@ -11,32 +11,31 @@ export default function AdminNav(): JSX.Element {
 
   return (
     <nav className="sticky top-0 z-10 mb-6 bg-white/70 backdrop-blur border rounded-2xl p-2 flex flex-wrap items-center gap-2">
-      <Link href="/admin" className={baseBtn}>
+      <Link href="/admin" prefetch={false} className={baseBtn}>
         Dashboard
       </Link>
 
-      <Link href="/admin/employees" className={baseBtn}>
+      <Link href="/admin/employees" prefetch={false} className={baseBtn}>
         Employees
       </Link>
-
-      <Link href="/admin/menu" className={baseBtn}>
+      <Link href="/admin/menu" prefetch={false} className={baseBtn}>
         Menu Items
       </Link>
 
-      <Link href="/admin/payroll" className={baseBtn}>
+      <Link href="/admin/payroll" prefetch={false} className={baseBtn}>
         Payroll
       </Link>
 
-      <Link href="/admin/field/dispatch" className={baseBtn}>
+      <Link href="/admin/field/dispatch" prefetch={false} className={baseBtn}>
         Field Dispatch
       </Link>
 
-      <Link href="/admin/field/return" className={baseBtn}>
+      <Link href="/admin/field/return" prefetch={false} className={baseBtn}>
         Field Return
       </Link>
 
       {/* ✅ FIXED: correct route + consistent styling */}
-      <Link href="/admin/salary-deductions" className={baseBtn}>
+      <Link href="/admin/salary-deductions" prefetch={false} className={baseBtn}>
         Deductions
       </Link>
 

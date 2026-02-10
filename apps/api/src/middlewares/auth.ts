@@ -20,7 +20,8 @@ export interface RequestWithAdmin extends Request {
   admin?: AdminClaims;    // kept for backward compatibility
 }
 
-const TOKEN_COOKIE = "token";
+const TOKEN_COOKIE = "access_token";
+
 
 /** ---------- BYPASS helpers (LOCAL TEST ONLY) ---------- */
 function isBypassEnabled(): boolean {
@@ -170,8 +171,8 @@ export function requireAuth(req: RequestWithAdmin, res: Response, next: NextFunc
  * requireAdmin
  * - Requires a valid auth (use after requireAuth) and admin privilege.
  * - Admin if:
- *    • JWT has role "ADMIN" OR isAdmin === true
- *    • OR email matches ENV.ADMIN_EMAIL
+ *    ï¿½ JWT has role "ADMIN" OR isAdmin === true
+ *    ï¿½ OR email matches ENV.ADMIN_EMAIL
  * - BYPASS: if BYPASS_AUTH=1, auto-attach a fake admin
  */
 export function requireAdmin(req: RequestWithAdmin, res: Response, next: NextFunction) {

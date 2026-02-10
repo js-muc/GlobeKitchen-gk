@@ -1,7 +1,7 @@
 // apps/api/prisma/seed.ts
 import { PrismaClient, UserRole } from "@prisma/client";
 import bcrypt from "bcryptjs";
-import { seedCommissionPlans } from "../src/seeds/commissionPlans";
+import { seedCommissionPlans } from "../src/seeds/commissionPlans.js";
 
 
 const prisma = new PrismaClient();
@@ -12,7 +12,7 @@ async function main() {
 
   // ✅ THEN: seed admin user
   const adminEmail = "adminalice@gmail.com";
-  const adminPassword = "Admin#123";
+  const adminPassword = "Admin123";
 
   const existing = await prisma.user.findUnique({
     where: { email: adminEmail },

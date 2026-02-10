@@ -8,9 +8,11 @@ module.exports = {
 
   // ✅ FIX: allow POS machine in dev mode
   allowedDevOrigins: [
-    "http://192.168.0.103:3000",
-    "http://localhost:3000",
+    "http://localhost:3000",        // server local browser
+    "http://192.168.0.103:3000",    // server via LAN
+    "http://192.168.0.100:3000",    // POS terminal (REQUIRED)
   ],
+
 
   typedRoutes: false,
 
