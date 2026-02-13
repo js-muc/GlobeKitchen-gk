@@ -112,11 +112,11 @@ r.use("/auth", auth);
 r.use("/realtime", realtimeRouter);
 
 /* ===== Resources with mixed access ===== */
-r.use("/items", adminForMutations, items);
+r.use("/items", items);
 r.use("/employees", adminForMutations, employees);
 
 /* ===== Admin-protected (back-office only) ===== */
-r.use("/reports", requireAdmin, reports);
+r.use("/reports", reports);
 r.use("/table-sales", requireAdmin, tableSales);
 r.use("/field-return", requireAdmin, fieldReturn);
 r.use("/salary-deductions", requireAdmin, salaryDeductions);

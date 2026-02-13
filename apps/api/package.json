@@ -4,7 +4,7 @@
     "type": "module",
     "scripts": {
         "dev": "tsx watch src/server.ts",
-        "start": "node dist/index.js",
+        "start": "node dist/server.js",
         "build": "tsc -p tsconfig.build.json",
         "prisma:gen": "prisma generate",
         "prisma:migrate": "prisma migrate dev",

@@ -2,17 +2,15 @@
 "use client";
 
 import { PropsWithChildren, useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { me } from "@/lib/api";
-import { useRouter } from "next/navigation";
+
 import Topbar from "@/components/ui/Topbar";
 import Sidebar from "@/components/ui/Sidebar";
 
 const STORAGE_KEY = "sidebar:compact";
 
 export default function DashboardShell({ children }: PropsWithChildren) {
-  const router = useRouter();
-  const q = useQuery({ queryKey: ["me"], queryFn: me, retry: false });
+  
+  
 
   // ✅ Mobile drawer state
   const [open, setOpen] = useState(false);
@@ -31,9 +29,7 @@ export default function DashboardShell({ children }: PropsWithChildren) {
     });
   };
 
-  useEffect(() => {
-    if (q.isError) router.push("/login");
-  }, [q.isError, router]);
+  
 
   return (
     <div className="h-screen overflow-hidden">

@@ -90,6 +90,12 @@ export const WEB_CORE_SAME_ORIGIN = WEB_SAME_ORIGIN;
 ====================================================== */
 let authToken: string | null = null;
 
+function isPOS() {
+  if (typeof window === "undefined") return false;
+  return window.location.pathname.startsWith("/pos");
+}
+
+
 export function setAuthToken(token: string | null) {
   authToken = token;
   if (typeof window !== "undefined") {
@@ -124,27 +130,40 @@ function createClient(apiBase: string) {
   });
 
   instance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-    const token = getAuthToken();
-    if (token) {
-      const headers =
-        config.headers instanceof AxiosHeaders
-          ? config.headers
-          : new AxiosHeaders(config.headers ?? {});
-      headers.set("Authorization", `Bearer ${token}`);
-      config.headers = headers;
-    }
+  // POS is PUBLIC: never attach Authorization
+  if (isPOS()) {
     return config;
-  });
+  }
+
+  const token = getAuthToken();
+  if (token) {
+    const headers =
+      config.headers instanceof AxiosHeaders
+        ? config.headers
+        : new AxiosHeaders(config.headers ?? {});
+    headers.set("Authorization", `Bearer ${token}`);
+    config.headers = headers;
+  }
+  return config;
+});
+
 
   instance.interceptors.response.use(
     (r) => r,
     (err: AxiosError) => {
       const status = err.response?.status;
+      // POS: never force logout / error loop
+      if ((status === 401 || status === 403) && isPOS()) {
+        throw err;
+      }
+
+      // Admin dashboard: real auth failure
       if (status === 401 || status === 403) {
         const e = new Error("unauthorized") as Error & { status?: number };
         e.status = status;
         throw e;
       }
+
 
       if (!err.response) {
         throw new Error(

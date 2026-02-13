@@ -241,6 +241,17 @@ function SummaryPanel({ summary, shift, employeeId }: PrintSummaryProps) {
 export default function DailySalesPage() {
   const qc = useQueryClient();
 
+  /* ===== DATA REFRESH =====*/
+  const handleSoftRefresh = async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["daily-sales", "shifts", todayStr()] }),
+      qc.invalidateQueries({ queryKey: ["daily-sales", "summary"] }),
+      qc.invalidateQueries({ queryKey: ["daily-sales", "summary", shift?.id] }),
+      qc.invalidateQueries({ queryKey: ["daily-sales", "summary", "daily", todayStr()] }),
+    ]);
+  };
+
+
   /* ---------- state ---------- */
   const [employeeId, setEmployeeId] = React.useState<number>(0);
   const [employeeQuery, setEmployeeQuery] = React.useState<string>("");
@@ -886,20 +897,13 @@ export default function DailySalesPage() {
   return (
     <DashboardShell>
       {/* Header / top bar */}
-      <div className="flex flex-col gap-4 mb-4 lg:flex-row lg:items-center lg:justify-between bg-emerald-25/60">
+      <div className="mb-4 flex flex-col gap-3 rounded-2xl bg-white px-4 py-3 shadow-sm lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center gap-3">
           <div className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 shadow-sm">
             <Search className="h-5 w-5" />
           </div>
           <div>
-            <button
-              onClick={() => window.location.reload()}
-              className="rounded-lg border px-3 py-1.5 text-sm hover:bg-slate-100"
-            >
-              Refresh
-            </button>
-
-            <h1 className="text-xl font-semibold text-slate-900">Inside POS — Daily Sales</h1>
+            <h1 className="text-2xl font-bold text-slate-900">Inside POS — Daily Sales</h1>
             <p className="text-sm text-slate-500">
               Open a shift, post sales in real time, and view totals for the waiter.
             </p>
@@ -945,20 +949,15 @@ export default function DailySalesPage() {
             </button>
           )}
 
-          {/* Reopen disabled intentionally */}
-
-          {/*</div>{shift && isClosed && (*/}
-            {/*<button*/}
-              {/*type="button"*/}
-              {/*onClick={() => mReopenShift.mutate()}*/}
-             {/*</div> disabled={mReopenShift.isPending}*/}
-             {/*</div> className="inline-flex items-center gap-2 rounded-full border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 shadow-sm hover:bg-amber-100 disabled:opacity-60"*/}
-            {/*>*/}
-              {/*<History className="h-4 w-4" />*/}
-              {/*<span>{mReopenShift.isPending ? "Reopening…" : "Reopen Shift"}</span>*/}
-           {/*</button>*/}
-          {/*)}*/}
-
+          <button
+            type="button"
+            onClick={handleSoftRefresh}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-50"
+          >
+           <CircleDashed className="h-4 w-4" />
+           <span>Refresh</span>
+          </button>
+          
           <button
             type="button"
             onClick={() => mSaveCashup.mutate()}
@@ -1038,8 +1037,8 @@ export default function DailySalesPage() {
                     </span>
                   </div>
                   <div className="rounded-xl bg-white/90 px-3 py-3 border border-emerald-100 flex items-center justify-between">
-                    <span className="text-xs text-slate-500">Cash Due (KSh)</span>
-                    <span className="text-2xl font-semibold text-emerald-700 tabular-nums">{fmtKsh(summary?.totals?.cashDue ?? 0)}</span>
+                    <span className="text-xs uppercase tracking-wide text-slate-500">Cash Due (KSh)</span>
+                    <span className="text-4xl font-extrabold text-emerald-700 tabular-nums">{fmtKsh(summary?.totals?.cashDue ?? 0)}</span>
                   </div>
                 </>
               ) : (
@@ -1051,7 +1050,7 @@ export default function DailySalesPage() {
                   type="button"
                   onClick={() => mSaveCashup.mutate()}
                   disabled={!shift || !summary || mSaveCashup.isPending}
-                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-4 text-base font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
                 >
                   <Save className="h-4 w-4" />
                   <span>{mSaveCashup.isPending ? "Saving…" : "Save Cash-up"}</span>
@@ -1097,8 +1096,8 @@ export default function DailySalesPage() {
                     gap-2
                     rounded-2xl
                     bg-red-600
-                    px-5 py-3
-                    text-sm font-bold
+                    px-6 py-4
+                    text-base font-extrabold
                     text-white
                     shadow-md
                     hover:bg-red-700
@@ -1533,7 +1532,7 @@ export default function DailySalesPage() {
                 <div className="flex items-stretch">
                   <div className="flex w-full flex-col justify-center rounded-2xl border border-emerald-200 bg-gradient-to-b from-emerald-50 to-emerald-100 px-4 py-3">
                     <div className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Line Total (KSh)</div>
-                    <div className="text-3xl md:text-4xl font-bold text-emerald-800 tabular-nums">{fmtMoney(lineTotal)}</div>
+                    <div className="text-4xl md:text-5xl font-extrabold text-emerald-800 tabular-nums">{fmtMoney(lineTotal)}</div>
                   </div>
                 </div>
               </div>
@@ -1558,11 +1557,11 @@ export default function DailySalesPage() {
                     disabled={!canAddSale || isUiLocked}
                     className="
                       w-full
-                      min-h-[56px]
+                      min-h-[64px]
                       rounded-2xl
                       bg-emerald-600
                       px-6 py-4
-                      text-base font-bold
+                      text-lg font-extrabold tracking-wide
                       text-white
                       shadow-md
                       hover:bg-emerald-700

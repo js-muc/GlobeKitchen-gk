@@ -104,7 +104,7 @@ function reverseDelta(direction: MovementDirection, qty: number): number {
 /* ------------------------- Routes ------------------------- */
 
 // List current stock (by MenuItem) with computed balances
-r.get("/", requireAuth, async (req, res) => {
+r.get("/", async (req, res) => {
   const params = zPaged.safeParse(req.query);
   if (!params.success) return res.status(400).json({ error: params.error.flatten() });
   const { page, limit, q, category, lowStockLt } = params.data;
@@ -190,7 +190,7 @@ r.post("/movement", requireAuth, writeLimiter, async (req, res) => {
 });
 
 // List movements (filter by item/date/direction)
-r.get("/movements", requireAuth, async (req, res) => {
+r.get("/movements", async (req, res) => {
   const zQuery = z.object({
     itemId: z.coerce.number().int().positive().optional(),
     direction: z.nativeEnum(MovementDirection).optional(),

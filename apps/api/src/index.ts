@@ -63,7 +63,12 @@ function normalizeOrigins(input: any): string[] {
   return [];
 }
 
-const DEV_DEFAULT_ORIGINS = ["http://localhost:3001", "http://127.0.0.1:3001"];
+const DEV_DEFAULT_ORIGINS = [
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+  "http://192.168.50.20:3000",
+];
+
 const envOrigins = normalizeOrigins(ENV.CORS_ORIGINS);
 const allowlist = Array.from(new Set([...envOrigins, ...DEV_DEFAULT_ORIGINS]));
 

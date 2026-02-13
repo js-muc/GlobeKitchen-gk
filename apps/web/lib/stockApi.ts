@@ -1,8 +1,9 @@
 // apps/web/lib/stockApi.ts
 
 const API_BASE =
-  (typeof process !== "undefined" && (process.env.NEXT_PUBLIC_API_BASE_URL ?? "")) ||
+  (typeof process !== "undefined" && process.env.NEXT_PUBLIC_CORE_API) ||
   "http://localhost:4000";
+
 
 export type Paged<T> = { page: number; limit: number; total: number; data: T[] };
 
@@ -111,7 +112,7 @@ export async function listInventory(
 ): Promise<Paged<InventoryRow>> {
   const { signal, ...qs } = params ?? {};
   const url = buildUrl("/api/stock", qs);
-  const res = await fetch(url, { credentials: "include", signal });
+  const res = await fetch(url, { signal });
   return checkResp<Paged<InventoryRow>>(res);
 }
 

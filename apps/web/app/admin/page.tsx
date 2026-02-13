@@ -83,8 +83,8 @@ function LoginCard({ onLoggedIn }: { onLoggedIn: (token: string) => void }) {
     try {
       const base =
         process.env.NEXT_PUBLIC_CORE_API ||
-        'http://localhost:4000/api';
-      const url = `${base.replace(/\/$/, '')}/auth/login`;
+        'http://localhost:4000';
+      const url = `${base.replace(/\/$/, '')}/api/auth/login`;
       console.debug('[LoginCard] request url', url);
       setLastDebug('fetching');
 
@@ -128,7 +128,7 @@ function LoginCard({ onLoggedIn }: { onLoggedIn: (token: string) => void }) {
   }
 
   const apiBase =
-    process.env.NEXT_PUBLIC_CORE_API || 'http://localhost:4000/api';
+    process.env.NEXT_PUBLIC_CORE_API || 'http://localhost:4000';
 
   // Extra: attach a global click logger (temporary debug) so we know clicks reach the document.
   React.useEffect(() => {
@@ -178,15 +178,8 @@ function LoginCard({ onLoggedIn }: { onLoggedIn: (token: string) => void }) {
 
         <button
           type="submit"
-          aria-disabled={busy}
           disabled={busy}
-          onClick={() => {
-            console.debug('[LoginCard] button onClick');
-            setLastDebug('button:onClick');
-            void submit();
-          }}
-          className="rounded-lg px-4 py-2 bg-emerald-600 text-white text-sm font-medium disabled:opacity-50 w-full hover:bg-emerald-700 cursor-pointer"
-          style={{ zIndex: 10000, position: 'relative' }}
+          className="rounded-lg px-4 py-2 bg-emerald-600 text-white text-sm font-medium disabled:opacity-50 w-full hover:bg-emerald-700"
         >
           {busy ? 'Signing in…' : 'Sign in'}
         </button>
@@ -361,15 +354,14 @@ function AdminMain({
   );
 
   const apiBase =
-    process.env.NEXT_PUBLIC_CORE_API || 'http://localhost:4000/api';
+    process.env.NEXT_PUBLIC_CORE_API || 'http://localhost:4000';
 
   /* ------------------- SSE wiring (hardened) ------------------- */
   useEffect(() => {
     if (!token) return;
     const base = apiBase.replace(/\/$/, '');
-    const url = `${base}/realtime/stream?access_token=${encodeURIComponent(
-      token,
-    )}`;
+    const url = `${base}/api/realtime/stream?access_token=${encodeURIComponent(token)}`;
+
 
     let es: EventSource | null = null;
     let shouldStop = false;
@@ -490,7 +482,7 @@ function AdminMain({
     try {
       const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' });
       const base = (apiBase || '').replace(/\/$/, '');
-      const url = `${base}/daily-sales/shifts?dateFrom=${today}&dateTo=${today}&employeeId=${empId}&page=1&limit=10`;
+      const url = `${base}/api/daily-sales/shifts?dateFrom=${today}&dateTo=${today}&employeeId=${empId}&page=1&limit=10`;
       const res = await fetch(url, { method: 'GET', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
