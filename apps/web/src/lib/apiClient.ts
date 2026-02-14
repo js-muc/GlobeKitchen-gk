@@ -12,8 +12,14 @@ export type ApiClient = {
   ): Promise<T>;
 };
 
-const RAW_BASE = (process.env.NEXT_PUBLIC_CORE_API ||
-  "http://localhost:4000/api") as string;
+const RAW_BASE = process.env.NEXT_PUBLIC_CORE_API as string;
+
+if (!RAW_BASE) {
+  throw new Error(
+    "NEXT_PUBLIC_CORE_API is not set. Frontend cannot run without API base URL."
+  );
+}
+
 
 export const API_BASE = /\/api\/?$/.test(RAW_BASE)
   ? RAW_BASE.replace(/\/$/, "")

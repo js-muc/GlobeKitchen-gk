@@ -64,6 +64,10 @@ export default function DashboardPage() {
     queryFn: fetchOverview,
   });
   const o = q.data?.overview;
+    const isPOS =
+    typeof window !== "undefined" &&
+    window.location.pathname.startsWith("/pos");
+
 
   return (
     <DashboardShell>
@@ -130,19 +134,32 @@ export default function DashboardPage() {
 
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {/* Only one Link wrapper per card; QuickAction is presentational */}
-            <Link
-              href="/admin/employees"
-              className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
-            >
-              <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">
-                <QuickAction
-                  title="Employee Management"
-                  desc="Add, edit, or remove employees"
-                  icon={<Users2 className="h-5 w-5" />}
-                  intent="employees"
-                />
+            {isPOS ? (
+              <div className="opacity-50 cursor-not-allowed">
+                <div className="rounded-[var(--radius-2xl)] border bg-white p-5">
+                  <QuickAction
+                    title="Employee Management"
+                    desc="Admin access only"
+                    icon={<Users2 className="h-5 w-5" />}
+                    intent="employees"
+                  />
+                </div>
               </div>
-            </Link>
+            ) : (
+              <Link
+                href="/admin/employees"
+                className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+              >
+                <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">
+                  <QuickAction
+                    title="Employee Management"
+                    desc="Add, edit, or remove employees"
+                    icon={<Users2 className="h-5 w-5" />}
+                    intent="employees"
+                  />
+                </div>
+              </Link>
+            )}
 
             <Link
               href="/daily-sales"
@@ -172,48 +189,87 @@ export default function DashboardPage() {
               </div>
             </Link>
 
-            <Link
-              href="/admin/menu"
-              className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
-            >
-              <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">
-                <QuickAction
-                  title="Menu Management"
-                  desc="Add or update menu items"
-                  icon={<Utensils className="h-5 w-5" />}
-                  intent="menu"
-                />
+            {isPOS ? (
+              <div className="opacity-50 cursor-not-allowed">
+                <div className="rounded-[var(--radius-2xl)] border bg-white p-5">
+                  <QuickAction
+                    title="Menu Management"
+                    desc="Admin access only"
+                    icon={<Utensils className="h-5 w-5" />}
+                    intent="menu"
+                  />
+                </div>
               </div>
-            </Link>
+            ) : (
+              <Link
+                href="/admin/menu"
+                className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+              >
+                <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">
+                  <QuickAction
+                    title="Menu Management"
+                    desc="Add or update menu items"
+                    icon={<Utensils className="h-5 w-5" />}
+                    intent="menu"
+                  />
+                </div>
+              </Link>
+            )}
 
             {/* 🔁 UPDATED: route to Field Hub */}
-            <Link
-              href="/admin/field/dispatch"
-              className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
-            >
-              <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">
-                <QuickAction
-                  title="Field Sales"
-                  desc="Track field waiter activities"
-                  icon={<ShoppingCart className="h-5 w-5" />}
-                  intent="field"
-                />
+           {isPOS ? (
+              <div className="opacity-50 cursor-not-allowed">
+                <div className="rounded-[var(--radius-2xl)] border bg-white p-5">
+                  <QuickAction
+                    title="Field Sales"
+                    desc="Admin access only"
+                    icon={<ShoppingCart className="h-5 w-5" />}
+                    intent="field"
+                  />
+                </div>
               </div>
-            </Link>
+            ) : (
+              <Link
+                href="/admin/field/dispatch"
+                className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+              >
+                <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">
+                  <QuickAction
+                    title="Field Sales"
+                    desc="Track field waiter activities"
+                    icon={<ShoppingCart className="h-5 w-5" />}
+                    intent="field"
+                  />
+                </div>
+              </Link>
+            )}
+            {isPOS ? (
+              <div className="opacity-50 cursor-not-allowed">
+                <div className="rounded-[var(--radius-2xl)] border bg-white p-5">
+                  <QuickAction
+                    title="Salary Calculator"
+                    desc="Admin access only"
+                    icon={<Calculator className="h-5 w-5" />}
+                    intent="payroll"
+                  />
+                </div>
+              </div>
+            ) : (
+              <Link
+                href="/admin/payroll"
+                className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+              >
+                <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">
+                  <QuickAction
+                    title="Salary Calculator"
+                    desc="Calculate monthly salaries"
+                    icon={<Calculator className="h-5 w-5" />}
+                    intent="payroll"
+                  />
+                </div>
+              </Link>
+            )}
 
-            <Link
-              href="/admin/payroll"
-              className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
-            >
-              <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">
-                <QuickAction
-                  title="Salary Calculator"
-                  desc="Calculate monthly salaries"
-                  icon={<Calculator className="h-5 w-5" />}
-                  intent="payroll"
-                />
-              </div>
-            </Link>
           </div>
         </section>
       </div>

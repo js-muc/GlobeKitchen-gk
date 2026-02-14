@@ -57,6 +57,11 @@ interface FinancialSummary {
 }
 
 
+if (!process.env.NEXT_PUBLIC_CORE_API) {
+  throw new Error('NEXT_PUBLIC_CORE_API is not defined');
+}
+
+
 /* currency formatter helper */
 const formatKES = (v: number) =>
   new Intl.NumberFormat('en-KE', { style: 'currency', currency: 'KES', maximumFractionDigits: 0 }).format(v);
@@ -81,9 +86,7 @@ function LoginCard({ onLoggedIn }: { onLoggedIn: (token: string) => void }) {
     setBusy(true);
     setErr(null);
     try {
-      const base =
-        process.env.NEXT_PUBLIC_CORE_API ||
-        'http://localhost:4000';
+      const base = process.env.NEXT_PUBLIC_CORE_API!;
       const url = `${base.replace(/\/$/, '')}/api/auth/login`;
       console.debug('[LoginCard] request url', url);
       setLastDebug('fetching');
@@ -126,9 +129,6 @@ function LoginCard({ onLoggedIn }: { onLoggedIn: (token: string) => void }) {
       setBusy(false);
     }
   }
-
-  const apiBase =
-    process.env.NEXT_PUBLIC_CORE_API || 'http://localhost:4000';
 
   // Extra: attach a global click logger (temporary debug) so we know clicks reach the document.
   React.useEffect(() => {
@@ -353,8 +353,7 @@ function AdminMain({
     (e) => (e.type || '').toUpperCase() === 'FIELD',
   );
 
-  const apiBase =
-    process.env.NEXT_PUBLIC_CORE_API || 'http://localhost:4000';
+  const apiBase = process.env.NEXT_PUBLIC_CORE_API!;
 
   /* ------------------- SSE wiring (hardened) ------------------- */
   useEffect(() => {

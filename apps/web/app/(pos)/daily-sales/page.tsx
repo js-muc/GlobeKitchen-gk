@@ -277,7 +277,7 @@ export default function DailySalesPage() {
 
   const [showDaily, setShowDaily] = React.useState<boolean>(false);
   const [showCashup, setShowCashup] = React.useState<boolean>(false);
-  const [showByEmployee, setShowByEmployee] = React.useState<boolean>(true);
+  const [showByEmployee, setShowByEmployee] = React.useState<boolean>(false);
   const [expandedEmp, setExpandedEmp] = React.useState<number | null>(null);
 
   // Hydration-safe Nairobi clock (only set after mount)
@@ -800,10 +800,14 @@ export default function DailySalesPage() {
 
 
   /* ---------- derived ---------- */
-  const canGetShift =
-    (employeeQuery.trim().length > 0 || employeeId > 0) && !mGetOrOpen.isPending;
-
   const isClosed = (shift as any)?.status === "CLOSED" || !!(shift as any)?.closedAt;
+  const hasOpenShift = !!shift && !isClosed;
+  const canGetShift =
+ !hasOpenShift &&
+ (employeeQuery.trim().length > 0 || employeeId > 0) &&
+ !mGetOrOpen.isPending;
+
+
   const isUiLocked = closingShift;
 
   const canAddSale =
@@ -897,34 +901,44 @@ export default function DailySalesPage() {
   return (
     <DashboardShell>
       {/* Header / top bar */}
-      <div className="mb-4 flex flex-col gap-3 rounded-2xl bg-white px-4 py-3 shadow-sm lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 shadow-sm">
-            <Search className="h-5 w-5" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Inside POS — Daily Sales</h1>
-            <p className="text-sm text-slate-500">
-              Open a shift, post sales in real time, and view totals for the waiter.
-            </p>
-          </div>
-        </div>
+      <div className="mb-4 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
 
-        <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-          <div className="flex items-center gap-2 rounded-full border border-emerald-100 bg-white px-3 py-2 text-xs text-slate-600 shadow-sm">
-            <Clock3 className="h-3.5 w-3.5 text-emerald-600" />
-            <span>Nairobi, Kenya</span>
-            <span className="font-semibold text-slate-900 tabular-nums">{nairobiNow ?? "..."}</span>
+          {/* LEFT: Title */}
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 shadow-sm">
+              <Search className="h-5 w-5" />
+            </div>
+
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900">
+                Inside POS — Daily Sales
+              </h1>
+              <p className="text-sm text-slate-500">
+                Open a shift, post sales in real time, and view totals for the waiter.
+              </p>
+            </div>
           </div>
+          {/* RIGHT: Controls */}
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 lg:mt-0 lg:border-t-0 lg:pt-0">
+
+            <div className="flex items-center gap-2 rounded-full border border-emerald-100 bg-white px-3 py-2 text-xs text-slate-600 shadow-sm">
+              <Clock3 className="h-3.5 w-3.5 text-emerald-600" />
+              <span>Nairobi, Kenya</span>
+              <span className="font-semibold text-slate-900 tabular-nums">
+                {nairobiNow ?? "..."}
+              </span>
+            </div>
+        
 
           <button
             type="button"
             onClick={() => setShowByEmployee((s) => !s)}
             className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-50"
           >
-            <User2 className="h-4 w-4" />
-            <span>By Employee</span>
-            <ChevronDown className={`h-4 w-4 transition-transform ${showByEmployee ? "rotate-180" : ""}`} />
+           <User2 className="h-4 w-4" />
+           <span>By Employee</span>
+           <ChevronDown className={`h-4 w-4 transition-transform ${showByEmployee ? "rotate-180" : ""}`} />
           </button>
 
           <button
@@ -952,8 +966,9 @@ export default function DailySalesPage() {
           <button
             type="button"
             onClick={handleSoftRefresh}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-50"
-          >
+            className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-50"
+         >
+          
            <CircleDashed className="h-4 w-4" />
            <span>Refresh</span>
           </button>
@@ -962,8 +977,9 @@ export default function DailySalesPage() {
             type="button"
             onClick={() => mSaveCashup.mutate()}
             disabled={!shift || !summary || mSaveCashup.isPending}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 shadow-sm hover:bg-emerald-100 disabled:opacity-60"
-          >
+            className="inline-flex items-center gap-2 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 shadow-sm hover:bg-emerald-100 disabled:opacity-60"
+         >
+          
             <Save className="h-4 w-4" />
             <span>{mSaveCashup.isPending ? "Saving…" : "Save for Cashier"}</span>
           </button>
@@ -972,30 +988,15 @@ export default function DailySalesPage() {
             type="button"
             onClick={handlePrintBeforeClose}
             disabled={!shift || isClosed || mCreateOrderFromShift.isPending || isUiLocked}
-            className="
-              inline-flex
-              min-h-[48px]
-              items-center
-              justify-center
-              gap-2
-              rounded-xl
-              border border-slate-300
-              bg-white
-              px-4 py-2.5
-              text-sm font-medium
-              text-slate-800
-              shadow-sm
-              hover:bg-slate-50
-              disabled:opacity-60
-            "
-          >
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-800 shadow-sm hover:bg-slate-50 disabled:opacity-60"
+      >
             <Printer className="h-4 w-4" />
             {mCreateOrderFromShift.isPending ? "Printing…" : "Print Receipt"}
         </button>
 
-
         </div>
       </div>
+    </div>
 
       {/* Main grid: left = current shift / today by employee, right = POS form */}
       <div className="grid gap-4 lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)] h-full">
@@ -1036,9 +1037,13 @@ export default function DailySalesPage() {
                       Date: <span className="font-medium text-slate-900">{String((shift as any)?.date ?? todayStr()).slice(0, 10)}</span>
                     </span>
                   </div>
-                  <div className="rounded-xl bg-white/90 px-3 py-3 border border-emerald-100 flex items-center justify-between">
-                    <span className="text-xs uppercase tracking-wide text-slate-500">Cash Due (KSh)</span>
-                    <span className="text-4xl font-extrabold text-emerald-700 tabular-nums">{fmtKsh(summary?.totals?.cashDue ?? 0)}</span>
+                  <div className="rounded-2xl bg-gradient-to-b from-emerald-100 to-emerald-50 px-4 py-4 border-2 border-emerald-300 flex flex-col gap-1">
+                    <span className="text-xs uppercase tracking-widest text-emerald-700">
+                      Cash Due
+                    </span>
+                    <span className="text-5xl md:text-6xl font-extrabold text-emerald-800 tabular-nums">
+                      {fmtKsh(summary?.totals?.cashDue ?? 0)}
+                    </span>
                   </div>
                 </>
               ) : (
@@ -1055,6 +1060,11 @@ export default function DailySalesPage() {
                   <Save className="h-4 w-4" />
                   <span>{mSaveCashup.isPending ? "Saving…" : "Save Cash-up"}</span>
                 </button>
+
+              <div className="rounded-2xl border-2 border-red-200 bg-red-50 p-3 space-y-2">
+                <div className="text-xs font-semibold uppercase tracking-wide text-red-700">
+                  Shift Controls
+                </div>
                 
                 {shift && !isClosed && (
                   <button
@@ -1108,18 +1118,7 @@ export default function DailySalesPage() {
                   <XCircle className="h-4 w-4" />
                   <span>{mCloseShift.isPending ? "Closing…" : "Close Shift"}</span>
                 </button>
-
-                 {/* Reopen shift disabled – shifts must be opened fresh */}
-                {/*{shift && (*/}
-                  {/*<button*/}
-                    {/*type="button"*/}
-                    {/*onClick={() => mReopenShift.mutate()}*/}
-                    {/*disabled={mReopenShift.isPending}
-                    {/*className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800 shadow-sm hover:bg-amber-100 disabled:opacity-60"*/}
-                  {/*>*/}
-                    {/*<History className="h-4 w-4" />*/}
-                    {/*<span>Reopen this shift</span>*/}
-                  {/*</button>*/}
+               </div>
               </div>
             </div>
           </div>
@@ -1251,15 +1250,33 @@ export default function DailySalesPage() {
         {/* RIGHT COLUMN: POS form */}
         <div className="space-y-4 h-full overflow-y-auto pl-1">
           {/* Today's shifts flat chips (quick picker) */}
-          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium text-slate-700">Today's Shifts:</span>
+          <div className="rounded-2xl border border-slate-200 bg-gradient-to-b from-slate-50 to-white px-4 py-4 shadow-sm">
+            <div className="mb-3 flex items-center justify-between gap-3 border-b border-slate-200 pb-2">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 tracking-wide">
+                  Today’s Shifts
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Quick switch between active and closed shifts
+                </p>
+              </div>
+
+              <div className="text-xs font-medium text-slate-500">
+                {(todaysShifts?.data?.length ?? 0)} total
+              </div>
+            </div>
+
+            <div className="flex gap-2 overflow-x-auto pb-2 pt-1 scrollbar-thin scrollbar-thumb-slate-300 scrollbar-track-transparent">
+
               {(todaysShifts?.data?.length ?? 0) ? (
                 (todaysShifts!.data as any[]).map((s) => (
                   <button
                     key={s.id}
                     onClick={() => {
-                      setShift({
+                     if (hasOpenShift) return; // 🔒 POS safety lock
+                     if (s.closedAt) return;
+
+                     setShift({
                         id: Number(s.id),
                         date: String(s.date).slice(0, 10),
                         employeeId: Number(s.employeeId),
@@ -1270,14 +1287,40 @@ export default function DailySalesPage() {
                         shortOver: 0,
                         lines: [],
                       } as any);
+
                       setEmployeeId(Number(s.employeeId) || 0);
                     }}
-                    className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs ${shift?.id === s.id ? "border-emerald-500 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"}`}
+
+                    className={`
+                      inline-flex min-h-[44px] items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition
+                      ${
+                        hasOpenShift && shift?.id !== s.id
+                          ? "border border-slate-300 bg-slate-100 text-slate-400 cursor-not-allowed opacity-60"
+                          : shift?.id === s.id
+                            ? "border-2 border-emerald-600 bg-emerald-100 text-emerald-900 ring-2 ring-emerald-300"
+                            : s.closedAt
+                              ? "border border-slate-300 bg-slate-100 text-slate-500 cursor-not-allowed"
+                              : "border border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50"
+                      }
+                  `}
+
                     title={`Shift #${s.id} • ${s.closedAt ? "CLOSED" : "OPEN"}`}
                   >
                     <span>#{s.id}</span>
+
                     <span>• {empNameById.get(Number(s.employeeId)) ?? s.employeeId}</span>
-                    <span>• {s.closedAt ? "CLOSED" : "OPEN"}</span>
+
+                    {!s.closedAt && (
+                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-700">
+                        Open
+                      </span>
+                    )}
+
+                    {s.closedAt && (
+                      <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
+                        Closed
+                     </span>
+                    )}
                   </button>
                 ))
               ) : (
@@ -1409,10 +1452,17 @@ export default function DailySalesPage() {
                 >
                   {mGetOrOpen.isPending
                     ? "Opening shift…"
-                    : shift
-                    ? "View Current Shift"
+                    : hasOpenShift
+                    ? "Close current shift first"
                     : "Open Shift"}
                 </button>
+
+                {hasOpenShift && (
+                  <p className="mt-1 text-xs text-red-600">
+                   You must close the current shift before opening a new one.
+                  </p>
+                )}
+
                 {shift && (
                   <span className="text-xs text-slate-600 sm:self-center sm:text-right">
                     <strong className="font-semibold text-slate-900">Shift #{shift.id}</strong> • {isClosed ? "CLOSED" : "OPEN"} • {String((shift as any)?.date ?? todayStr()).slice(0, 10)}
@@ -1440,7 +1490,7 @@ export default function DailySalesPage() {
                   <input
                     id="itemName"
                     list="menu-items-list"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm md:text-base text-slate-900 shadow-inner focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                    className="mt-1 w-full rounded-2xl border-2 border-slate-300 bg-white px-4 py-4 text-sm md:text-base text-slate-900 shadow-inner focus:border-emerald-500 focus:ring-4 focus:ring-emerald-200 focus:outline-none"
                     placeholder="type to search…"
                     value={itemQuery}
                     onChange={(e) => {
@@ -1503,7 +1553,7 @@ export default function DailySalesPage() {
                     id="unit"
                     value={unit}
                     onChange={(e) => setUnit(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm md:text-base text-slate-900 shadow-inner focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                    className="mt-1 w-full rounded-2xl border-2 border-slate-300 bg-white px-4 py-4 text-sm md:text-base text-slate-900 shadow-inner focus:border-emerald-500 focus:ring-4 focus:ring-emerald-200 focus:outline-none"
                     placeholder="plate / bottle / glass"
                     disabled={!shift || isClosed || isUiLocked}
                     inputMode="text"
@@ -1521,7 +1571,7 @@ export default function DailySalesPage() {
                     min={0}
                     value={unitPrice || ""}
                     onChange={(e) => setUnitPrice(Number(e.target.value))}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm md:text-base text-slate-900 shadow-inner focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                    className="mt-1 w-full rounded-2xl border-2 border-slate-300 bg-white px-4 py-4 text-sm md:text-base text-slate-900 shadow-inner focus:border-emerald-500 focus:ring-4 focus:ring-emerald-200 focus:outline-none"
                     placeholder="e.g. 80"
                     disabled={!shift || isClosed || isUiLocked}
                   />
@@ -1545,7 +1595,7 @@ export default function DailySalesPage() {
                     id="tableCode"
                     value={tableCode}
                     onChange={(e) => setTableCode(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm md:text-base text-slate-900 shadow-inner focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                    className="mt-1 w-full rounded-2xl border-2 border-slate-300 bg-white px-4 py-4 text-sm md:text-base text-slate-900 shadow-inner focus:border-emerald-500 focus:ring-4 focus:ring-emerald-200 focus:outline-none"
                     placeholder="A6 / A7…"
                     disabled={!shift || isClosed || isUiLocked}
                     inputMode="text"
@@ -1557,16 +1607,16 @@ export default function DailySalesPage() {
                     disabled={!canAddSale || isUiLocked}
                     className="
                       w-full
-                      min-h-[64px]
-                      rounded-2xl
-                      bg-emerald-600
-                      px-6 py-4
-                      text-lg font-extrabold tracking-wide
+                      min-h-[80px]
+                      rounded-3xl
+                      bg-emerald-700
+                      px-6 py-6
+                      text-2xl font-extrabold tracking-wide
                       text-white
-                      shadow-md
-                      hover:bg-emerald-700
-                      active:scale-[0.99]
-                      disabled:opacity-50
+                      shadow-lg
+                      hover:bg-emerald-800
+                      active:scale-[0.98]
+                      disabled:opacity-40
                     "
                   >
                     {mAddSale.isPending ? "Adding sale…" : "Add SALE"}

@@ -3,14 +3,20 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000";
+const API_BASE_URL = (() => {
+  const base = process.env.NEXT_PUBLIC_CORE_API;
+  if (!base) {
+    throw new Error(
+      "❌ NEXT_PUBLIC_CORE_API is not set. Refusing to use localhost in POS."
+    );
+  }
+  return base.replace(/\/+$/, "");
+})();
 
 /** Join base URL and path safely */
 function buildUrl(path: string): string {
-  const base = API_BASE_URL.replace(/\/+$/, "");
   const cleanPath = path.replace(/^\/+/, "");
-  return `${base}/${cleanPath}`;
+  return `${API_BASE_URL}/${cleanPath}`;
 }
 
 type DailySale = {
@@ -45,7 +51,7 @@ export function useDailySales(
       .map(([k, v]) => [k, String(v)])
   ).toString();
 
-  const url = buildUrl("daily-sales" + (qs ? `?${qs}` : ""));
+  const url = buildUrl("api/daily-sales" + (qs ? `?${qs}` : ""));
 
   return useQuery<Page<DailySale>>({
     queryKey: ["daily-sales", params],
@@ -74,7 +80,7 @@ export function useCreateDailySale() {
     mutationFn: async (input) => {
       const body: CreateDailySaleInput = { ...input, unit: input.unit ?? "unit" };
 
-      const r = await fetch(buildUrl("daily-sales"), {
+      const r = await fetch(buildUrl("api/daily-sales"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

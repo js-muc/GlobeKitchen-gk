@@ -42,7 +42,12 @@ services:
 
       PRINT_AGENT_URL: http://print-agent:9101/print
 
-      CORS_ORIGINS: http://localhost:3000,http://localhost:3001,http://192.168.0.103:3000,http://192.168.0.130:3000
+      CORS_ORIGINS: http://localhost:3000,
+                    http://localhost:3001,
+                    http://192.168.0.103:3000,
+                    http://192.168.0.130:3000, 
+                    http://192.168.50.10:3000
+
       ADMIN_EMAIL: adminalice@gmail.com
 
       

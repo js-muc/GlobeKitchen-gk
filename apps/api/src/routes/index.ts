@@ -121,7 +121,7 @@ r.use("/table-sales", requireAdmin, tableSales);
 r.use("/field-return", requireAdmin, fieldReturn);
 r.use("/salary-deductions", requireAdmin, salaryDeductions);
 r.use("/payroll", requireAdmin, payroll);
-r.use("/shifts", requireAdmin, shifts);
+r.use("/shifts", shifts);
 
 // IMPORTANT: allow waiter/field clients to call daily-sales open/get without admin role.
 r.use("/daily-sales/shifts", shifts);

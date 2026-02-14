@@ -70,15 +70,22 @@ function normalizeApiBase(candidate: string | undefined, fallback: string): stri
    Fallback: http://localhost:4000/api
    Result: always returned without trailing slash, and appended /api when only origin provided.
    ============================ */
-export const SERVER_API: string = normalizeApiBase(
-  firstEnvFromKeys(
-    "NEXT_PUBLIC_CORE_API",
-    "NEXT_PUBLIC_API_BASE_URL",
-    "NEXT_PUBLIC_API_BASE",
-    "NEXT_PUBLIC_SERVER_API",
-  ),
-  "http://localhost:4000/api",
+const SERVER_API_ENV = firstEnvFromKeys(
+  "NEXT_PUBLIC_CORE_API",
+  "NEXT_PUBLIC_API_BASE_URL",
+  "NEXT_PUBLIC_API_BASE",
+  "NEXT_PUBLIC_SERVER_API",
 );
+
+// ✅ SAFE fallback for LAN / POS
+const FALLBACK_API = "http://192.168.50.10:4000/api";
+
+export const SERVER_API: string = normalizeApiBase(
+  SERVER_API_ENV ?? FALLBACK_API,
+  FALLBACK_API,
+);
+
+
 
 /* ============================
    MENU API (separate service)
@@ -88,8 +95,9 @@ export const SERVER_API: string = normalizeApiBase(
    Fallback uses same default as SERVER_API to preserve legacy behaviour.
    ============================ */
 export const MENU_API: string = normalizeApiBase(
-  firstEnvFromKeys("NEXT_PUBLIC_MENU_API", "NEXT_PUBLIC_MENU_API_BASE"),
-  "http://localhost:4000/api",
+  firstEnvFromKeys("NEXT_PUBLIC_MENU_API", "NEXT_PUBLIC_MENU_API_BASE") ??
+    SERVER_API,
+  SERVER_API,
 );
 
 /**

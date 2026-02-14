@@ -1,3 +1,4 @@
+//C:\Users\Administrator\Desktop\GlobeKitchen-gk\apps\api\src\middlewares\auth.ts
 import type { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { ENV } from "../config/env.js";

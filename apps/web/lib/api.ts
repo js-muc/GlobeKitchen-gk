@@ -28,10 +28,17 @@ function normalizeApiBase(raw: string | undefined, fallback: string) {
   return base.endsWith("/api") ? base : `${base}/api`;
 }
 
+if (!API_BASE_RAW) {
+  throw new Error(
+    "SERVER_API / NEXT_PUBLIC_CORE_API is NOT set. Refusing to use localhost fallback."
+  );
+}
+
 const CORE_API_BASE = normalizeApiBase(
   API_BASE_RAW,
-  "http://localhost:4000/api",
+  API_BASE_RAW,
 );
+
 
 const MENU_API_BASE = normalizeApiBase(
   MENU_API_BASE_RAW,
@@ -92,8 +99,14 @@ let authToken: string | null = null;
 
 function isPOS() {
   if (typeof window === "undefined") return false;
-  return window.location.pathname.startsWith("/pos");
+
+  const host = window.location.hostname;
+  const isLocalServer = host === "localhost" || host === "127.0.0.1";
+
+  // POS runs on LAN IP, not localhost
+  return !isLocalServer;
 }
+
 
 
 export function setAuthToken(token: string | null) {
