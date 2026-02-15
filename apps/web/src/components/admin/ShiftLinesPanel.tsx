@@ -7,7 +7,8 @@ export default function ShiftLinesPanel({
   shiftId,
   token,
   onClosed,
-  apiBase = process.env.NEXT_PUBLIC_CORE_API || 'http://localhost:4000/api',
+  apiBase = process.env.NEXT_PUBLIC_CORE_API!,
+
 }: {
   shiftId: number;
   token?: string | null;
@@ -23,10 +24,17 @@ export default function ShiftLinesPanel({
     setLoading(true);
     try {
       const base = (apiBase || '').replace(/\/$/, '');
-      const res = await fetch(`${base}/daily-sales/shifts/${shiftId}/lines?page=1&limit=500`, {
-        method: 'GET',
-        headers: { 'Content-Type': 'application/json' },
-      });
+      const res = await fetch(
+        `${base}/api/daily-sales/shifts/${shiftId}/lines?page=1&limit=500`,
+        {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+        }
+      );
+
       const json = await res.json();
       if (!res.ok) {
         setErr(String(json?.error ?? `status ${res.status}`));
@@ -41,7 +49,8 @@ export default function ShiftLinesPanel({
     } finally {
       setLoading(false);
     }
-  }, [shiftId, apiBase]);
+  }, [shiftId, apiBase, token]);
+
 
   useEffect(() => {
     if (!shiftId) return;

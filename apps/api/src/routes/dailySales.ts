@@ -573,6 +573,100 @@ r.post("/lines/:id/cancel", requireAdminAuth, async (req, res) => {
   }
 });
 
+/**
+ * POST /api/daily-sales/lines/:id/cancel-pos
+ * POS-safe cancel:
+ * - Only allowed if shift is OPEN
+ * - No admin auth required
+ */
+r.post("/lines/:id/cancel-pos", async (req, res) => {
+  const id = Number(req.params.id);
+  if (!id) return res.status(400).json({ error: "id_required" });
+
+  try {
+    // 1. Fetch line
+    const line = await prisma.saleLine.findUnique({
+      where: { id },
+      include: { shift: true },
+    });
+
+    if (!line) {
+      return res.status(404).json({ error: "line_not_found" });
+    }
+
+    // 2. Shift must be open
+    if (line.shift.closedAt) {
+      return res.status(400).json({ error: "shift_closed" });
+    }
+
+    // 3. Must be active
+    if (line.status === "CANCELLED") {
+      return res.status(400).json({ error: "already_cancelled" });
+    }
+
+    // 4. Soft-cancel line
+    const cancelledLine = await prisma.saleLine.update({
+      where: { id },
+      data: {
+        status: "CANCELLED",
+        cancelledAt: new Date(),
+        cancelReason: "POS correction",
+        qty: 0,
+        total: 0,
+      },
+    });
+
+    // 5. Recalculate shift totals (ACTIVE lines only)
+    const agg = await prisma.saleLine.aggregate({
+      _sum: { total: true },
+      where: {
+        shiftId: line.shiftId,
+        status: "ACTIVE",
+      },
+    });
+
+    const sumTotal =
+      typeof agg._sum.total === "object" &&
+      agg._sum.total !== null &&
+      "toNumber" in agg._sum.total
+        ? agg._sum.total.toNumber()
+        : Number(agg._sum.total ?? 0);
+
+    const updatedShift = await prisma.shift.update({
+      where: { id: line.shiftId },
+      data: {
+        grossSales: sumTotal,
+        netSales: sumTotal,
+        cashRemit: sumTotal,
+        updatedAt: new Date(),
+      },
+    });
+
+    // 6. Realtime update
+    try {
+      const dateIso =
+        updatedShift.date instanceof Date
+          ? updatedShift.date.toISOString().slice(0, 10)
+          : String(updatedShift.date);
+
+      broadcast("daily-sales:changed", {
+        date: dateIso,
+        shiftId: updatedShift.id,
+      });
+    } catch {}
+
+    return res.json({
+      ok: true,
+      line: cancelledLine,
+      shift: updatedShift,
+    });
+  } catch (err) {
+    console.error("cancel-pos error:", err);
+    return res.status(500).json({ error: "internal" });
+  }
+});
+
+
 /** PATCH /api/daily-sales/shifts/:id  (update shift metadata) */
 const zPatch = z.object({
   notes: z.string().optional().nullable(),

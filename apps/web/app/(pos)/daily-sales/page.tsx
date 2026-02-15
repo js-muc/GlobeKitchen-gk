@@ -144,9 +144,11 @@ interface PrintSummaryProps {
   summary: ShiftSummary | null;
   shift: Shift | (Shift & { closedAt?: string | null }) | null;
   employeeId: number;
+  resolveItemName: (id: number | string) => string;
 }
 
-function SummaryPanel({ summary, shift, employeeId }: PrintSummaryProps) {
+
+function SummaryPanel({ summary, shift, employeeId, resolveItemName }: PrintSummaryProps) {
   return (
     <div className="mt-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
@@ -186,7 +188,6 @@ function SummaryPanel({ summary, shift, employeeId }: PrintSummaryProps) {
                 <th>Added</th>
                 <th>Returned</th>
                 <th>Sold</th>
-                <th>Remain</th>
                 <th>Cash Due</th>
               </tr>
             </thead>
@@ -197,8 +198,9 @@ function SummaryPanel({ summary, shift, employeeId }: PrintSummaryProps) {
                   className="border-t border-slate-100 even:bg-slate-50/40 hover:bg-emerald-50/60 transition-colors"
                 >
                   <td className="px-3 py-2 text-[13px] font-medium text-slate-900">
-                    {r.itemId}
+                    {resolveItemName(r.itemId)}
                   </td>
+
                   <td className="px-3 py-2 text-[13px]">{r.unit ?? ""}</td>
                   <td className="px-3 py-2 text-[13px] tabular-nums">{fmtKsh(r.price)}</td>
                   <td className="px-3 py-2 text-[13px] tabular-nums">{toNum(r.issued)}</td>
@@ -318,6 +320,26 @@ export default function DailySalesPage() {
     staleTime: 30_000,
   });
 
+  const todaysShiftsList: any[] = React.useMemo(() => {
+  if (!todaysShifts) return [];
+
+  // common backend shapes
+  if (Array.isArray((todaysShifts as any).data)) {
+    return (todaysShifts as any).data;
+  }
+
+  if (Array.isArray((todaysShifts as any).data?.data)) {
+    return (todaysShifts as any).data.data;
+  }
+
+  if (Array.isArray(todaysShifts)) {
+    return todaysShifts;
+  }
+
+  return [];
+}, [todaysShifts]);
+
+
   // Daily rollup (whole day)
   const qDaily = useQuery<ShiftSummary | null>({
     enabled: showDaily,
@@ -366,7 +388,8 @@ export default function DailySalesPage() {
 
   React.useEffect(() => {
     (async () => {
-      const list: any[] = todaysShifts?.data ?? [];
+      const list: any[] = todaysShiftsList
+ ?? [];
       const ids: number[] = list.map((s) => Number(s.employeeId)).filter(Boolean);
       const unique = Array.from(new Set(ids)).filter((id) => !empNameById.has(id));
       if (!unique.length) return;
@@ -388,7 +411,8 @@ export default function DailySalesPage() {
       });
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [todaysShifts]);
+  }, [todaysShiftsList]);
+
 
   /* ---------- PER-SHIFT TOTALS + PER-EMPLOYEE TOTALS ---------- */
   const [shiftTotalById, setShiftTotalById] = React.useState<Map<number, number>>(
@@ -397,7 +421,8 @@ export default function DailySalesPage() {
 
   React.useEffect(() => {
     (async () => {
-      const list: any[] = todaysShifts?.data ?? [];
+      const list: any[] = todaysShiftsList
+      ?? [];
       const missing: number[] = list
         .map((s: any) => Number(s.id))
         .filter((id: number) => Number.isFinite(id) && id > 0 && !shiftTotalById.has(id));
@@ -422,11 +447,13 @@ export default function DailySalesPage() {
       });
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [todaysShifts]);
+  }, [todaysShiftsList]);
+
 
   const totalsByEmployee = React.useMemo(() => {
     const acc = new Map<number, number>();
-    for (const s of (todaysShifts?.data ?? []) as any[]) {
+    for (const s of (todaysShiftsList
+ ?? []) as any[]) {
       const t = shiftTotalById.get(Number(s.id)) ?? 0;
       const empId = Number(s.employeeId);
       if (Number.isFinite(empId)) {
@@ -624,6 +651,28 @@ export default function DailySalesPage() {
       }
     },
   });
+  //derived
+  const isClosed = (shift as any)?.status === "CLOSED" || !!(shift as any)?.closedAt;
+  const hasOpenShift = !!shift && !isClosed;
+
+  // Sale lines for current shift (for cancel UI)
+const qSaleLines = useQuery<any[]>({
+  enabled: !!shift?.id && !isClosed,
+  queryKey: ["daily-sales", "lines", shift?.id],
+  queryFn: async () => {
+    const res = await api.get(`/daily-sales/shifts/${shift!.id}/lines`);
+    const payload = res.data;
+
+    // backend may return: { lines }, { data }, or array directly
+    if (Array.isArray(payload?.lines)) return payload.lines;
+    if (Array.isArray(payload?.data)) return payload.data;
+    if (Array.isArray(payload)) return payload;
+
+    return [];
+
+  },
+});
+
 
   const mAddSale = useMutation({
     mutationFn: async () => {
@@ -657,6 +706,10 @@ export default function DailySalesPage() {
       qc.invalidateQueries({ queryKey: ["daily-sales", "shifts", todayStr()] });
       refetchSummary();
 
+      qc.invalidateQueries({
+        queryKey: ["daily-sales", "lines", shift?.id],
+      });
+
       setItemId(0);
       setItemQuery("");
       setUnit("unit");
@@ -679,6 +732,26 @@ export default function DailySalesPage() {
       } catch {}
     },
   });
+
+  // POS-safe cancel sale line (open shift only)
+const mCancelSaleLine = useMutation({
+  mutationFn: async (lineId: number) => {
+    if (!shift?.id) throw new Error("No active shift");
+    return api.post(`/daily-sales/lines/${lineId}/cancel-pos`);
+  },
+  onSuccess: () => {
+    qc.invalidateQueries({ queryKey: ["daily-sales", "lines", shift?.id] });
+    qc.invalidateQueries({ queryKey: ["daily-sales", "summary", shift?.id] });
+    qc.invalidateQueries({ queryKey: ["daily-sales", "shifts", todayStr()] });
+
+    setShiftTotalById((prev) => {
+      const next = new Map(prev);
+      if (shift?.id) next.delete(Number(shift.id));
+      return next;
+    });
+  },
+});
+
 
   const mCloseShift = useMutation({
     mutationFn: async () => {
@@ -800,8 +873,6 @@ export default function DailySalesPage() {
 
 
   /* ---------- derived ---------- */
-  const isClosed = (shift as any)?.status === "CLOSED" || !!(shift as any)?.closedAt;
-  const hasOpenShift = !!shift && !isClosed;
   const canGetShift =
  !hasOpenShift &&
  (employeeQuery.trim().length > 0 || employeeId > 0) &&
@@ -983,17 +1054,6 @@ export default function DailySalesPage() {
             <Save className="h-4 w-4" />
             <span>{mSaveCashup.isPending ? "Saving…" : "Save for Cashier"}</span>
           </button>
-
-          <button
-            type="button"
-            onClick={handlePrintBeforeClose}
-            disabled={!shift || isClosed || mCreateOrderFromShift.isPending || isUiLocked}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-800 shadow-sm hover:bg-slate-50 disabled:opacity-60"
-      >
-            <Printer className="h-4 w-4" />
-            {mCreateOrderFromShift.isPending ? "Printing…" : "Print Receipt"}
-        </button>
-
         </div>
       </div>
     </div>
@@ -1128,14 +1188,17 @@ export default function DailySalesPage() {
             <div className="rounded-2xl border border-slate-200 bg-white shadow-sm flex flex-col max-h-[65vh]">
               <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-4 py-2 rounded-t-2xl">
                 <div className="text-sm font-semibold text-slate-800">Today by Employee</div>
-                <div className="text-xs text-slate-500">{(todaysShifts?.data?.length ?? 0)} shifts</div>
+                <div className="text-xs text-slate-500">{(todaysShiftsList
+                  ?.length ?? 0)} shifts</div>
               </div>
 
-              {!(todaysShifts?.data?.length ?? 0) ? (
+              {!(todaysShiftsList
+                 ?.length ?? 0) ? (
                 <div className="px-4 py-3 text-sm text-slate-500">No shifts yet today.</div>
               ) : (
                 <div className="space-y-3 px-3 py-3">
-                  {Array.from(new Map(((todaysShifts?.data ?? []) as any[]).map((s) => [Number(s.employeeId), true] as const)).keys())
+                  {Array.from(new Map(((todaysShiftsList
+                    ?? []) as any[]).map((s) => [Number(s.employeeId), true] as const)).keys())
                     .sort((a, b) => {
                       const an = empNameById.get(a) ?? `#${a}`;
                       const bn = empNameById.get(b) ?? `#${b}`;
@@ -1143,7 +1206,8 @@ export default function DailySalesPage() {
                     })
                     .map((empId) => {
                       const name = empNameById.get(empId) ?? `Employee #${empId}`;
-                      const shifts = ((todaysShifts?.data ?? []) as any[]).filter((s) => Number(s.employeeId) === empId);
+                      const shifts = ((todaysShiftsList
+                       ?? []) as any[]).filter((s) => Number(s.employeeId) === empId);
                       const empTotal = totalsByEmployee.get(empId) ?? 0;
 
                       return (
@@ -1249,6 +1313,68 @@ export default function DailySalesPage() {
 
         {/* RIGHT COLUMN: POS form */}
         <div className="space-y-4 h-full overflow-y-auto pl-1">
+
+          {/* Recent sale lines (cancelable while shift is open) */}
+          {shift && !isClosed && qSaleLines.data && (
+            <div className="mt-4 rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="border-b border-slate-100 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Recent Sales (Tap to cancel)
+              </div>
+
+              <div className="divide-y">
+                {qSaleLines.data
+                  .filter((l: any) => l.status === "ACTIVE")
+                  .slice(-10)
+                  .reverse()
+                  .map((line: any) => (
+                    <div
+                      key={line.id}
+                      className="flex items-center justify-between gap-3 px-4 py-3 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-900 truncate">
+                          {resolveItemName(line.itemId)}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {line.qty} × {fmtKsh(line.unitPrice)} ={" "}
+                          <span className="font-semibold text-emerald-700">
+                            {fmtKsh(line.total)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const ok = window.confirm(
+                            `Cancel this sale?\n\n${resolveItemName(line.itemId)}\n${line.qty} × ${fmtKsh(line.unitPrice)}`
+                          );
+                          if (!ok) return;
+                          mCancelSaleLine.mutate(line.id);
+                        }}
+                        disabled={mCancelSaleLine.isPending}
+                        className="
+                          inline-flex items-center gap-1 rounded-lg
+                          border border-red-300 bg-red-50
+                          px-3 py-1.5 text-xs font-semibold
+                          text-red-700 hover:bg-red-100
+                          disabled:opacity-60
+                        "
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ))}
+
+                {qSaleLines.data.length === 0 && (
+                  <div className="px-4 py-3 text-sm text-slate-500">
+                    No sale lines yet.
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Today's shifts flat chips (quick picker) */}
           <div className="rounded-2xl border border-slate-200 bg-gradient-to-b from-slate-50 to-white px-4 py-4 shadow-sm">
             <div className="mb-3 flex items-center justify-between gap-3 border-b border-slate-200 pb-2">
@@ -1262,14 +1388,16 @@ export default function DailySalesPage() {
               </div>
 
               <div className="text-xs font-medium text-slate-500">
-                {(todaysShifts?.data?.length ?? 0)} total
+                {(todaysShiftsList
+                  ?.length ?? 0)} total
               </div>
             </div>
 
             <div className="flex gap-2 overflow-x-auto pb-2 pt-1 scrollbar-thin scrollbar-thumb-slate-300 scrollbar-track-transparent">
 
-              {(todaysShifts?.data?.length ?? 0) ? (
-                (todaysShifts!.data as any[]).map((s) => (
+              {(todaysShiftsList
+                ?.length ?? 0) ? (
+                (todaysShiftsList ?? []).map((s) => (
                   <button
                     key={s.id}
                     onClick={() => {
@@ -1456,12 +1584,6 @@ export default function DailySalesPage() {
                     ? "Close current shift first"
                     : "Open Shift"}
                 </button>
-
-                {hasOpenShift && (
-                  <p className="mt-1 text-xs text-red-600">
-                   You must close the current shift before opening a new one.
-                  </p>
-                )}
 
                 {shift && (
                   <span className="text-xs text-slate-600 sm:self-center sm:text-right">
@@ -1743,7 +1865,12 @@ export default function DailySalesPage() {
           )}
 
           {/* Summary for current shift */}
-          <SummaryPanel summary={summary ?? null} shift={shift} employeeId={employeeId} />
+          <SummaryPanel
+            summary={summary ?? null}
+            shift={shift}
+            employeeId={employeeId}
+            resolveItemName={resolveItemName}
+          />
 
           {isFetching && shift && <p className="mt-2 text-xs text-slate-500">Refreshing summary…</p>}
         </div>

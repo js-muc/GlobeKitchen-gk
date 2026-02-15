@@ -549,14 +549,6 @@ function AdminMain({
           >
             Refresh Previews
           </button>
-          <a
-            className="text-xs sm:text-sm underline text-sky-700 hover:text-sky-800"
-            href={`${apiBase.replace(/\/$/, '')}/docs`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Open API Docs
-          </a>
           <button
             onClick={logout}
             className="rounded-lg px-3 py-1.5 border border-slate-300 text-xs sm:text-sm bg-white hover:bg-slate-50"
@@ -567,9 +559,9 @@ function AdminMain({
       </div>
 
       {/* KPIs + Payroll card */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-9 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-9 gap-4">
         {loading ? (
-          <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+          <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80 min-w-[160px]">
             Loading…
           </div>
         ) : error ? (
@@ -578,7 +570,7 @@ function AdminMain({
           </div>
         ) : overview ? (
           <>
-            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80 min-w-[160px]">
               <div className="text-xs text-slate-500">
                 Employees
               </div>
@@ -586,7 +578,7 @@ function AdminMain({
                 {overview.employeesCount}
               </div>
             </div>
-            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80 min-w-[160px]">
               <div className="text-xs text-slate-500">
                 Menu Items
               </div>
@@ -594,7 +586,7 @@ function AdminMain({
                 {overview.menuItemsCount}
               </div>
             </div>
-            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80 min-w-[160px]">
               <div className="text-xs text-slate-500">
                 Stock Moves (Today)
               </div>
@@ -610,7 +602,7 @@ function AdminMain({
             </div>
 
             {/* Monthly Sales */}
-            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80 min-w-[160px]">
               <div className="text-xs text-slate-500">Monthly Sales</div>
               <div className="text-2xl font-semibold mt-1 text-slate-900">
                 {formatKES(financial?.monthly.sales ?? 0)}
@@ -618,7 +610,7 @@ function AdminMain({
             </div>
 
             {/* Monthly Commissions */}
-            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80 min-w-[160px]">
               <div className="text-xs text-slate-500">Monthly Commissions</div>
               <div className="text-2xl font-semibold mt-1 text-emerald-700">
                 {formatKES(financial?.monthly.commissions ?? 0)}
@@ -626,7 +618,7 @@ function AdminMain({
             </div>
 
             {/* Annual Sales */}
-            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80 min-w-[160px]">
               <div className="text-xs text-slate-500">Annual Sales</div>
               <div className="text-2xl font-semibold mt-1 text-slate-900">
                 {formatKES(financial?.annual.sales ?? 0)}
@@ -634,13 +626,13 @@ function AdminMain({
             </div>
 
             {/* Annual Commissions */}
-            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80 min-w-[160px]">
               <div className="text-xs text-slate-500">Annual Commissions</div>
               <div className="text-2xl font-semibold mt-1 text-emerald-700">
                 {formatKES(financial?.annual.commissions ?? 0)}
               </div>
             </div>
-            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+            <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80 min-w-[160px]">
               <div className="text-xs text-slate-500">
                 Payroll Runs (90 days)
               </div>
@@ -698,7 +690,7 @@ function AdminMain({
             </div>
           </>
         ) : (
-          <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80">
+          <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80 min-w-[160px]">
             No data
           </div>
         )}

@@ -5,7 +5,7 @@ import React, { useState } from 'react';
 export default function AdminCancelButton({
   lineId,
   token,
-  apiBase = process.env.NEXT_PUBLIC_CORE_API || 'http://localhost:4000/api',
+  apiBase = process.env.NEXT_PUBLIC_CORE_API || 'http://localhost:4000',
   reason = 'Customer rejected item',
   onSuccess,
   small = false,
@@ -29,7 +29,7 @@ export default function AdminCancelButton({
     try {
       const base = (apiBase || '').replace(/\/$/, '');
       const adminToken = token ?? (typeof window !== 'undefined' ? localStorage.getItem('adminJWT') : null);
-      const res = await fetch(`${base}/daily-sales/lines/${lineId}/cancel`, {
+      const res = await fetch(`${base}/api/daily-sales/lines/${lineId}/cancel`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

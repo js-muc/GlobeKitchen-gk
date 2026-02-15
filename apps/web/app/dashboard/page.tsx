@@ -153,7 +153,7 @@ export default function DashboardPage() {
                 <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">
                   <QuickAction
                     title="Employee Management"
-                    desc="Add, edit, or remove employees"
+                    desc="Add, edit, or remove employees. Admin Only"
                     icon={<Users2 className="h-5 w-5" />}
                     intent="employees"
                   />
@@ -208,7 +208,7 @@ export default function DashboardPage() {
                 <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">
                   <QuickAction
                     title="Menu Management"
-                    desc="Add or update menu items"
+                    desc="Add or update menu items. Admin Only"
                     icon={<Utensils className="h-5 w-5" />}
                     intent="menu"
                   />
@@ -236,7 +236,7 @@ export default function DashboardPage() {
                 <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">
                   <QuickAction
                     title="Field Sales"
-                    desc="Track field waiter activities"
+                    desc="Track field waiter activities. Admin Only"
                     icon={<ShoppingCart className="h-5 w-5" />}
                     intent="field"
                   />
@@ -262,7 +262,7 @@ export default function DashboardPage() {
                 <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">
                   <QuickAction
                     title="Salary Calculator"
-                    desc="Calculate monthly salaries"
+                    desc="Calculate monthly salaries. Admin Only"
                     icon={<Calculator className="h-5 w-5" />}
                     intent="payroll"
                   />
