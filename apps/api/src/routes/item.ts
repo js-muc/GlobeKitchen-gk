@@ -89,7 +89,6 @@ r.get("/", async (req, res) => {
  */
 r.post(
   "/",
-  requireAuth,
   writeLimiter,
   validateBody(zItemCreate),
   async (req, res) => {
@@ -146,8 +145,6 @@ r.post(
 // PUT /api/items/:id (guarded)
 r.put(
   "/:id",
-  requireAuth,
-  requireAdmin,
   writeLimiter,
   validateBody(zItemUpdate),
   async (req, res) => {
@@ -179,8 +176,6 @@ r.put(
  */
 r.delete(
   "/:id",
-  requireAuth,
-  requireAdmin,
   writeLimiter,
   async (req, res) => {
     const id = Number(req.params.id);
@@ -227,8 +222,6 @@ r.delete(
  */
 r.post(
   "/:id/restore",
-  requireAuth,
-  requireAdmin,
   writeLimiter,
   async (req, res) => {
     const id = Number(req.params.id);

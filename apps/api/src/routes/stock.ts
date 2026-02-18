@@ -177,7 +177,7 @@ r.get("/", async (req, res) => {
 });
 
 // Create movement (IN / OUT)
-r.post("/movement", requireAuth, writeLimiter, async (req, res) => {
+r.post("/movement", writeLimiter, async (req, res) => {
   const body = zUpsertMovement.safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: body.error.flatten() });
 
@@ -237,7 +237,7 @@ r.get("/movements", async (req, res) => {
 });
 
 // Edit movement (supports changing itemId/direction/quantity/unitCost/note)
-r.put("/movement/:id", requireAuth, writeLimiter, async (req, res) => {
+r.put("/movement/:id", writeLimiter, async (req, res) => {
   const movementId = zId.safeParse(req.params.id);
   if (!movementId.success) return res.status(400).json({ error: "invalid id" });
 
