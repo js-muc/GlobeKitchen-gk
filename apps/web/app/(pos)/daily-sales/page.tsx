@@ -241,7 +241,11 @@ function SummaryPanel({ summary, shift, employeeId, resolveItemName }: PrintSumm
 
 /* ===== Main page ===== */
 export default function DailySalesPage() {
-  const qc = useQueryClient();
+    // ✅ FORCE KIOSK MODE ON POS TERMINAL
+    React.useEffect(() => {
+      localStorage.setItem("kioskMode", "true");
+    }, []);
+    const qc = useQueryClient();
 
   /* ===== DATA REFRESH =====*/
   const handleSoftRefresh = async () => {

@@ -9,6 +9,7 @@ import { Stat } from "@/components/ui/Card";
 import { QuickAction } from "@/components/ui/QuickAction";
 import Link from "next/link";
 
+
 /* ============================
    ✅ DATA_IMPORTS
 ============================ */
@@ -63,16 +64,28 @@ export default function DashboardPage() {
     queryKey: ["overview"],
     queryFn: fetchOverview,
   });
-  const o = q.data?.overview;
-    const isPOS =
+   const o = q.data?.overview;
+   const isPOS =
     typeof window !== "undefined" &&
-    window.location.pathname.startsWith("/pos");
-
+    window.location.hostname === "192.168.50.10";
 
   return (
     <DashboardShell>
+      {isPOS && (
+        <div className="mb-4 flex items-center justify-between rounded-xl bg-yellow-50 border border-yellow-200 px-4 py-3 text-sm">
+          <span className="text-yellow-800 font-medium">
+            POS Kiosk Mode Active — Admin sections disabled
+          </span>
+          <Link
+            href="/daily-sales"
+            className="text-sm font-semibold text-yellow-900 underline"
+          >
+            Back to POS
+          </Link>
+        </div>
+      )}
       {/* ✅ PAGE_CONTAINER */}
-      <div className="space-y-6">
+      <div className="space-y-10">
         {/* Optional error banner */}
         {q.isError && (
           <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -81,7 +94,7 @@ export default function DashboardPage() {
         )}
 
         {/* ✅ STATS_GRID — mobile:1 / sm:2 / xl:4 */}
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-4">
           <Stat
             title="Total Employees"
             value={q.isLoading ? "" : o?.totalEmployees ?? 0}
@@ -124,9 +137,11 @@ export default function DashboardPage() {
         </div>
 
         {/* ✅ QUICK_ACTIONS_SECTION — responsive: 1 / 2 / 3 columns */}
-        <section className="space-y-3">
+        <section className="space-y-4 rounded-2xl bg-white p-6 shadow-sm border">
           <div>
-            <h2>Quick Actions</h2>
+            <h2 className="text-xl font-semibold text-gray-800">
+              Quick Actions
+            </h2>
             <p className="text-sm text-gray-600">
               Access key management functions quickly
             </p>
@@ -135,16 +150,15 @@ export default function DashboardPage() {
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {/* Only one Link wrapper per card; QuickAction is presentational */}
             {isPOS ? (
-              <div className="opacity-50 cursor-not-allowed">
-                <div className="rounded-[var(--radius-2xl)] border bg-white p-5">
+              <div className="rounded-2xl border bg-gray-100 p-5 opacity-70 cursor-not-allowed">
                   <QuickAction
                     title="Employee Management"
-                    desc="Admin access only"
+                    desc="Admin Only - Restricted in POS mode"
                     icon={<Users2 className="h-5 w-5" />}
                     intent="employees"
                   />
-                </div>
-              </div>
+              </div> 
+              
             ) : (
               <Link
                 href="/admin/employees"
@@ -175,31 +189,40 @@ export default function DashboardPage() {
               </div>
             </Link>
 
-            <Link
-              href="/stock"
-              className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
-            >
-              <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">
+            {isPOS ? (
+              <div className="rounded-2xl border bg-gray-100 p-5 opacity-70 cursor-not-allowed">
                 <QuickAction
                   title="Stock Management"
-                  desc="Manage inventory and stock levels"
+                  desc="Admin Only - Restricted in POS Mode"
                   icon={<Boxes className="h-5 w-5" />}
                   intent="stock"
                 />
               </div>
-            </Link>
+            ) : (
+              <Link
+                href="/stock"
+                className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+              >
+                <div className="rounded-[var(--radius-2xl)] border bg-white p-5 transition group-hover:shadow-md">
+                  <QuickAction
+                    title="Stock Management"
+                    desc="Manage inventory and stock levels"
+                    icon={<Boxes className="h-5 w-5" />}
+                    intent="stock"
+                  />
+                </div>
+              </Link>
+            )}
 
             {isPOS ? (
-              <div className="opacity-50 cursor-not-allowed">
-                <div className="rounded-[var(--radius-2xl)] border bg-white p-5">
+                <div className="rounded-2xl border bg-gray-100 p-5 opacity-70 cursor-not-allowed">
                   <QuickAction
                     title="Menu Management"
-                    desc="Admin access only"
+                    desc="Admin Only - Restricted in POS Mode"
                     icon={<Utensils className="h-5 w-5" />}
                     intent="menu"
                   />
                 </div>
-              </div>
             ) : (
               <Link
                 href="/admin/menu"
@@ -218,16 +241,14 @@ export default function DashboardPage() {
 
             {/* 🔁 UPDATED: route to Field Hub */}
            {isPOS ? (
-              <div className="opacity-50 cursor-not-allowed">
-                <div className="rounded-[var(--radius-2xl)] border bg-white p-5">
+                <div className="rounded-2xl border bg-gray-100 p-5 opacity-70 cursor-not-allowed">
                   <QuickAction
                     title="Field Sales"
-                    desc="Admin access only"
+                    desc="Admin Only - Restricted in POS Mode"
                     icon={<ShoppingCart className="h-5 w-5" />}
                     intent="field"
                   />
                 </div>
-              </div>
             ) : (
               <Link
                 href="/admin/field/dispatch"
@@ -244,16 +265,14 @@ export default function DashboardPage() {
               </Link>
             )}
             {isPOS ? (
-              <div className="opacity-50 cursor-not-allowed">
-                <div className="rounded-[var(--radius-2xl)] border bg-white p-5">
+                <div className="rounded-2xl border bg-gray-100 p-5 opacity-70 cursor-not-allowed">
                   <QuickAction
                     title="Salary Calculator"
-                    desc="Admin access only"
+                    desc="Admin Only - Restricted in POS Mode"
                     icon={<Calculator className="h-5 w-5" />}
                     intent="payroll"
                   />
                 </div>
-              </div>
             ) : (
               <Link
                 href="/admin/payroll"

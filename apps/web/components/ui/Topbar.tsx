@@ -4,6 +4,7 @@
 import { Menu, PanelLeftClose, PanelLeftOpen, LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { logout } from "@/lib/api";
+import Image from "next/image";
 
 export default function Topbar({
   onOpenMenu,
@@ -26,15 +27,21 @@ export default function Topbar({
   return (
     <header className="sticky top-0 z-40 border-b bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/75">
       <div className="container flex h-14 items-center justify-between">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3">
           {/* Mobile menu */}
           <button onClick={onOpenMenu} className="md:hidden btn" aria-label="Open menu">
             <Menu className="h-5 w-5" />
           </button>
 
           {/* Brand */}
-          <div className="h-9 w-9 rounded-2xl bg-[color:var(--color-brand)]/10 grid place-items-center">
-            <span className="text-[color:var(--color-brand)] text-lg">🍲</span>
+          <div className="relative h-10 w-10">
+            <Image
+              src="/logo.png"
+              alt="Globe Organic Kitchen Logo"
+              fill
+              className="object-contain"
+              priority
+            />
           </div>
           <div>
             <p className="font-semibold leading-4">Globe Organic Kitchen</p>
