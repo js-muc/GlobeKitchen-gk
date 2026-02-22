@@ -546,7 +546,10 @@ const startLocal = new Date(Date.parse(`${dateParam}T00:00:00+03:00`));
 const endLocal   = new Date(Date.parse(`${dateParam}T23:59:59.999+03:00`));
 
 const shiftRows = await prisma.shift.findMany({
-  where: { date: { gte: startLocal, lt: endLocal } },
+  where: {
+    date: { gte: startLocal, lt: endLocal },
+    closedAt: { not: null },
+  },
   select: { id: true, employeeId: true, waiterType: true, netSales: true, cashup: { select: { id: true, snapshot: true } } }
 });
 
@@ -594,6 +597,181 @@ const shiftRows = await prisma.shift.findMany({
   } catch (e: any) {
     console.error('GET /reports/employee/daily error:', e);
     return res.status(500).json({ error: 'failed_to_generate_employee_daily', detail: e?.message });
+  }
+});
+
+/* ----------------------- /reports/daily-summary ----------------------- */
+/**
+ * GET /api/reports/daily-summary?date=YYYY-MM-DD
+ * Returns authoritative daily totals:
+ *  - INSIDE from Shift.netSales (closed shifts only)
+ *  - FIELD from FieldReturn.cashCollected
+ */
+r.get("/daily-summary", async (req, res) => {
+  try {
+    const dateParam = String(
+      req.query?.date ?? new Date().toISOString().slice(0, 10)
+    );
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+      return res.status(400).json({ error: "invalid_date_format" });
+    }
+
+    // Nairobi day boundaries
+    const start = new Date(Date.parse(`${dateParam}T00:00:00+03:00`));
+    const end = new Date(Date.parse(`${dateParam}T23:59:59.999+03:00`));
+
+    // INSIDE (closed shifts only)
+    const insideRows = await prisma.$queryRawUnsafe<any[]>(`
+      SELECT s."employeeId",
+             e.name,
+             SUM(s."netSales") AS "total"
+      FROM "Shift" s
+      JOIN "Employee" e ON e.id = s."employeeId"
+      WHERE s."waiterType" = 'INSIDE'
+        AND s."closedAt" IS NOT NULL
+        AND s."date" >= $1
+        AND s."date" <= $2
+      GROUP BY s."employeeId", e.name
+      ORDER BY "total" DESC
+    `, start, end);
+
+    // FIELD (cash collected)
+    const fieldRows = await prisma.$queryRawUnsafe<any[]>(`
+      SELECT fd."waiterId" AS "employeeId",
+             e.name,
+             COALESCE(SUM(fr."cashCollected"),0) AS "total"
+      FROM "FieldDispatch" fd
+      JOIN "Employee" e ON e.id = fd."waiterId"
+      LEFT JOIN "FieldReturn" fr ON fr."dispatchId" = fd.id
+      WHERE fd."date" >= $1
+        AND fd."date" <= $2
+      GROUP BY fd."waiterId", e.name
+      ORDER BY "total" DESC
+    `, start, end);
+
+    const insideTotal = insideRows.reduce(
+      (acc, r) => acc + Number(r.total || 0),
+      0
+    );
+
+    const fieldTotal = fieldRows.reduce(
+      (acc, r) => acc + Number(r.total || 0),
+      0
+    );
+
+    return res.json({
+      date: dateParam,
+      overall: {
+        insideSales: insideTotal,
+        fieldSales: fieldTotal,
+        totalSales: insideTotal + fieldTotal,
+      },
+      inside: insideRows.map(r => ({
+        employeeId: r.employeeId,
+        name: r.name,
+        netSales: Number(r.total || 0),
+      })),
+      field: fieldRows.map(r => ({
+        employeeId: r.employeeId,
+        name: r.name,
+        cashCollected: Number(r.total || 0),
+      })),
+    });
+
+  } catch (e: any) {
+    console.error("GET /reports/daily-summary error:", e);
+    return res.status(500).json({
+      error: "failed_to_generate_daily_summary",
+      detail: e?.message,
+    });
+  }
+});
+
+/* ----------------------- /reports/daily-history ----------------------- */
+/**
+ * GET /api/reports/daily-history?from=YYYY-MM-DD&to=YYYY-MM-DD
+ * Returns combined INSIDE + FIELD totals per day.
+ */
+r.get("/daily-history", async (req, res) => {
+  try {
+    const from = String(req.query.from);
+    const to = String(req.query.to);
+
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(from) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(to)
+    ) {
+      return res.status(400).json({ error: "invalid_date_range" });
+    }
+
+    const start = new Date(Date.parse(`${from}T00:00:00+03:00`));
+    const end = new Date(Date.parse(`${to}T23:59:59.999+03:00`));
+
+    // INSIDE totals (closed shifts only)
+    const insideRows = await prisma.$queryRawUnsafe<any[]>(`
+      SELECT DATE("date") AS "day",
+             COALESCE(SUM("netSales"),0) AS "insideTotal"
+      FROM "Shift"
+      WHERE "waiterType" = 'INSIDE'
+        AND "closedAt" IS NOT NULL
+        AND "date" >= $1
+        AND "date" <= $2
+      GROUP BY DATE("date")
+    `, start, end);
+
+    // FIELD totals (cash collected)
+    const fieldRows = await prisma.$queryRawUnsafe<any[]>(`
+      SELECT DATE(fd."date") AS "day",
+             COALESCE(SUM(fr."cashCollected"),0) AS "fieldTotal"
+      FROM "FieldDispatch" fd
+      LEFT JOIN "FieldReturn" fr ON fr."dispatchId" = fd.id
+      WHERE fd."date" >= $1
+        AND fd."date" <= $2
+      GROUP BY DATE(fd."date")
+    `, start, end);
+
+    // Merge results safely
+    const map = new Map<string, { inside: number; field: number }>();
+
+    insideRows.forEach((r: any) => {
+      const key = r.day.toISOString().slice(0, 10);
+      map.set(key, {
+        inside: Number(r.insideTotal || 0),
+        field: 0,
+      });
+    });
+
+    fieldRows.forEach((r: any) => {
+      const key = r.day.toISOString().slice(0, 10);
+      const existing = map.get(key);
+      if (existing) {
+        existing.field = Number(r.fieldTotal || 0);
+      } else {
+        map.set(key, {
+          inside: 0,
+          field: Number(r.fieldTotal || 0),
+        });
+      }
+    });
+
+    const result = Array.from(map.entries())
+      .map(([date, v]) => ({
+        date,
+        insideSales: v.inside,
+        fieldSales: v.field,
+        totalSales: v.inside + v.field,
+      }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    return res.json(result);
+
+  } catch (e: any) {
+    console.error("GET /reports/daily-history error:", e);
+    return res.status(500).json({
+      error: "failed_to_generate_daily_history",
+      detail: e?.message,
+    });
   }
 });
 

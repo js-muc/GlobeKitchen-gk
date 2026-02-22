@@ -190,6 +190,8 @@ function LoginCard({ onLoggedIn }: { onLoggedIn: (token: string) => void }) {
   );
 }
 
+
+
 /* ---------------------- AdminMain (kept logic & structure) ---------------------- */
 
 function AdminMain({
@@ -200,6 +202,10 @@ function AdminMain({
   onLogout: () => void;
 }) {
   const api = useMemo(() => makeApi(token), [token]);
+
+  const [selectedDate, setSelectedDate] = useState(
+    new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' })
+  );
 
   // data
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -216,13 +222,18 @@ function AdminMain({
 
   // aggregated totals per employee for today
   const [employeeTotals, setEmployeeTotals] = useState<Record<number, number>>({});
+  // ===== Daily Reporting State =====
+  const [dailySummary, setDailySummary] = useState<any | null>(null);
+  const [dailyHistory, setDailyHistory] = useState<any[]>([]);
+  const [dailyLoading, setDailyLoading] = useState(false);
+  const [employeeDaily, setEmployeeDaily] = useState<any[]>([]);
 
   const loadTop = useCallback(async () => {
     setLoading(true);
     setError(null);
 
     // compute today's date in en-CA (yyyy-mm-dd)
-    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' });
+    const today = selectedDate;
 
     try {
       // Fetch overview + employees in parallel
@@ -230,16 +241,41 @@ function AdminMain({
       const y = now.getUTCFullYear();
       const m = now.getUTCMonth() + 1;
 
-      const [ov, emps, fin] = await Promise.all([
-        api.get<Overview>('/reports/overview'),
-        api.get<EmployeeRow[]>('/employees'),
-        api.get<FinancialSummary>(`/reports/financial-summary?year=${y}&month=${m}`),
+      const [ov, emps, fin, summary, history, empDaily] = await Promise.all([
+       api.get<Overview>('/reports/overview'),
+       api.get<EmployeeRow[]>('/employees'),
+       api.get<FinancialSummary>(`/reports/financial-summary?year=${y}&month=${m}`),
+       api.get<any>(`/reports/daily-summary?date=${today}`),
+       api.get<any[]>(`/reports/daily-history?from=${today}&to=${today}`),
+       api.get<any>(`/reports/employee/daily?date=${today}`),
       ]);
 
       setFinancial(fin);
-
       setOverview(ov);
       setEmployees(emps.filter((e) => e.active === true));
+
+      setDailySummary(summary);
+      setDailyHistory(Array.isArray(history) ? history : []);
+
+      const rawItems = Array.isArray(empDaily?.items) ? empDaily.items : [];
+
+      const mapped = rawItems.map((row: any) => {
+        const insideSales = row?.inside?.dailySales ?? 0;
+        const fieldSales = row?.field?.cashCollected ?? 0;
+        const totalSales = insideSales + fieldSales;
+
+        return {
+          employeeId: row.employeeId,
+          name: row.name,
+          role: row.role,
+          type: row.type,
+          insideSales,
+          fieldSales,
+          totalSales,
+        };
+      });
+
+      setEmployeeDaily(mapped);
 
       // Best-effort: fetch today's shifts and aggregate totals per employee
       try {
@@ -283,7 +319,7 @@ function AdminMain({
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, selectedDate]);
 
   useEffect(() => {
     void loadTop();
@@ -479,7 +515,7 @@ function AdminMain({
     setLinesModalError(null);
     setLinesModalLoading(true);
     try {
-      const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' });
+      const today = selectedDate;
       const base = (apiBase || '').replace(/\/$/, '');
       const url = `${base}/api/daily-sales/shifts?dateFrom=${today}&dateTo=${today}&employeeId=${empId}&page=1&limit=10`;
       const res = await fetch(url, { method: 'GET', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
@@ -694,9 +730,136 @@ function AdminMain({
             No data
           </div>
         )}
-
-
       </div>
+
+      {/* ================= DAILY REPORTING ================= */}
+      <div className="rounded-2xl border border-slate-200 bg-white/90 shadow-sm p-4 sm:p-6 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 className="text-lg sm:text-xl font-semibold text-slate-900">
+              Daily Sales Summary
+            </h2>
+            <p className="text-xs text-slate-500">
+              Consolidated inside and field totals
+            </p>
+          </div>
+          {/* Date Picke */}
+          <input  
+            type="date"
+            value={selectedDate}
+            onChange={(e) => setSelectedDate(e.target.value)}
+            className="border border-slate-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+          />
+        </div>
+
+        {/* Today Summary Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="rounded-xl border border-slate-200 p-4 bg-slate-50">
+            <div className="text-xs text-slate-500">Inside Sales</div>
+            <div className="text-2xl font-bold text-slate-900 mt-1">
+              {formatKES(dailySummary?.overall?.insideSales ?? 0)}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 p-4 bg-slate-50">
+            <div className="text-xs text-slate-500">Field Sales</div>
+            <div className="text-2xl font-bold text-slate-900 mt-1">
+              {formatKES(dailySummary?.overall?.fieldSales ?? 0)}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-emerald-200 p-4 bg-emerald-50">
+            <div className="text-xs text-emerald-600">Total Sales</div>
+            <div className="text-2xl font-bold text-emerald-700 mt-1">
+              {formatKES(dailySummary?.overall?.totalSales ?? 0)}
+            </div>
+          </div>
+        </div>
+
+        {/* History Table */}
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-sm border border-slate-200 rounded-lg overflow-hidden">
+            <thead className="bg-slate-100 text-slate-600 text-xs uppercase tracking-wide">
+              <tr>
+                <th className="text-left p-3">Date</th>
+                <th className="text-left p-3">Inside</th>
+                <th className="text-left p-3">Field</th>
+                <th className="text-left p-3">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {dailyHistory.length > 0 ? (
+                dailyHistory.map((row, idx) => (
+                  <tr key={idx} className="border-t border-slate-200">
+                  <td className="p-3 text-slate-700">{row.date}</td>
+                  <td className="p-3">{formatKES(row.insideSales ?? 0)}</td>
+                  <td className="p-3">{formatKES(row.fieldSales ?? 0)}</td>
+                  <td className="p-3 font-semibold">
+                    {formatKES(row.totalSales ?? 0)}
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td colSpan={4} className="p-4 text-center text-xs text-slate-500">
+                  No historical data available.
+                </td>
+              </tr>
+            )}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  {/* Employee Daily Breakdown */}
+<div className="space-y-3">
+  <h3 className="text-sm font-semibold text-slate-800">
+    Employee Daily Breakdown
+  </h3>
+
+  <div className="overflow-x-auto">
+    <table className="min-w-full text-sm border border-slate-200 rounded-lg overflow-hidden">
+      <thead className="bg-slate-100 text-slate-600 text-xs uppercase tracking-wide">
+        <tr>
+          <th className="text-left p-3">Employee</th>
+          <th className="text-left p-3">Type</th>
+          <th className="text-left p-3">Inside Sales</th>
+          <th className="text-left p-3">Field Sales</th>
+          <th className="text-left p-3">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {employeeDaily.length > 0 ? (
+          employeeDaily.map((row, idx) => (
+            <tr key={idx} className="border-t border-slate-200">
+              <td className="p-3 text-slate-700">
+                {row.name}
+              </td>
+              <td className="p-3 text-slate-500">
+                {row.type}
+              </td>
+              <td className="p-3">
+                {formatKES(row.insideSales ?? 0)}
+              </td>
+              <td className="p-3">
+                {formatKES(row.fieldSales ?? 0)}
+              </td>
+              <td className="p-3 font-semibold">
+                {formatKES(row.totalSales ?? 0)}
+              </td>
+            </tr>
+          ))
+        ) : (
+          <tr>
+            <td colSpan={5} className="p-4 text-center text-xs text-slate-500">
+              No employee daily sales found.
+            </td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  </div>
+</div>
 
       {/* Employees lists (unchanged) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

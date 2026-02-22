@@ -6,6 +6,7 @@ const prisma = new PrismaClient();
 
 /** INSIDE — fixed KES by daily net sales */
 const INSIDE_BRACKETS: Array<{ min: number; max: number; fixed: number }> = [
+  { min: 1000,  max: 3900,  fixed: 200 },
   { min: 4000,  max: 5000,  fixed: 300 },
   { min: 5001,  max: 6000,  fixed: 350 },
   { min: 6001,  max: 7000,  fixed: 400 },

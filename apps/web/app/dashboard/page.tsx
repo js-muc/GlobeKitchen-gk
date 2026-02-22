@@ -60,14 +60,17 @@ async function fetchOverview(): Promise<OverviewResponse> {
    ✅ PAGE
 ============================ */
 export default function DashboardPage() {
+  const isPOS =
+    typeof window !== "undefined" &&
+    window.location.hostname === "192.168.50.10";
+
   const q = useQuery<OverviewResponse>({
     queryKey: ["overview"],
     queryFn: fetchOverview,
+    enabled: !isPOS,
   });
-   const o = q.data?.overview;
-   const isPOS =
-    typeof window !== "undefined" &&
-    window.location.hostname === "192.168.50.10";
+
+  const o = q.data?.overview;
 
   return (
     <DashboardShell>
@@ -87,7 +90,7 @@ export default function DashboardPage() {
       {/* ✅ PAGE_CONTAINER */}
       <div className="space-y-10">
         {/* Optional error banner */}
-        {q.isError && (
+        { !isPOS && q.isError && (
           <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             Failed to load overview. Please check the API and try again.
           </div>

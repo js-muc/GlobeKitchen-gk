@@ -92,22 +92,14 @@ export const MENU_ORIGIN = (() => {
 export const IS_SAME_ORIGIN = CORE_ORIGIN === MENU_ORIGIN;
 export const WEB_CORE_SAME_ORIGIN = WEB_SAME_ORIGIN;
 
-/* ======================================================
-   AUTH TOKEN
-====================================================== */
+
 let authToken: string | null = null;
 
 function isPOS() {
   if (typeof window === "undefined") return false;
 
-  const host = window.location.hostname;
-  const isLocalServer = host === "localhost" || host === "127.0.0.1";
-
-  // POS runs on LAN IP, not localhost
-  return !isLocalServer;
+  return localStorage.getItem("gk_mode") === "pos";
 }
-
-
 
 export function setAuthToken(token: string | null) {
   authToken = token;
@@ -119,10 +111,15 @@ export function setAuthToken(token: string | null) {
 
 export function getAuthToken(): string | null {
   if (authToken) return authToken;
+
   if (typeof window !== "undefined") {
-    const t = localStorage.getItem("gk_token");
+    const t =
+      localStorage.getItem("gk_token") ||
+      localStorage.getItem("adminJWT");
+
     if (t) authToken = t;
   }
+
   return authToken;
 }
 
@@ -143,10 +140,7 @@ function createClient(apiBase: string) {
   });
 
   instance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-  // POS is PUBLIC: never attach Authorization
-  if (isPOS()) {
-    return config;
-  }
+  
 
   const token = getAuthToken();
   if (token) {
