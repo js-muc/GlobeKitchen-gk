@@ -147,13 +147,16 @@ export default function FieldDispatchPage() {
       setErrItems(null);
       try {
         if (!token) return;
-        const resp = await api.get<unknown>(ENDPOINTS.menuItemsQuick);
+        const resp = await api.get("/items?limit=1000");
 
-        const raw: RawMenuItem[] = Array.isArray(resp)
-          ? (resp as RawMenuItem[])
-          : Array.isArray((resp as { items?: unknown })?.items)
-          ? ((resp as { items: RawMenuItem[] }).items ?? [])
-          : [];
+        const body = resp as any;
+
+        const raw: RawMenuItem[] =
+          Array.isArray(body)
+            ? body
+            : Array.isArray(body?.data)
+            ? body.data
+            : [];
 
         // First map into a stricter intermediate shape
         const mapped: ({ id: number; name: string; price: number | null } | null)[] =
