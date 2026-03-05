@@ -570,17 +570,28 @@ const shiftRows = await prisma.shift.findMany({
     // prepare per-employee response
     const rows = employees.map(e => {
       // find inside shift (if any)
-      const insideShift = shiftRows.find(s => s.employeeId === e.id && s.waiterType === 'INSIDE');
-      const insideSales = insideShift?.netSales ? Number(insideShift.netSales) : 0;
-      const insideCommission = getCommissionFromSnapshot(insideShift?.cashup?.snapshot);
+      const insideShifts = shiftRows.filter(s => s.employeeId === e.id && s.waiterType === 'INSIDE');
+      const insideSales = insideShifts.reduce(
+        (sum, s) => sum + Number(s.netSales || 0),
+        0
+      );
+      const insideCommission = insideShifts.reduce(
+        (sum, s) => sum + getCommissionFromSnapshot(s?.cashup?.snapshot),
+        0
+      );
 
       // find field shift (if any) to get field commission snapshot
-      const fieldShift = shiftRows.find(s => s.employeeId === e.id && s.waiterType === 'FIELD');
-      const fieldCommission = getCommissionFromSnapshot(fieldShift?.cashup?.snapshot);
+      const fieldShifts = shiftRows.filter(s => s.employeeId === e.id && s.waiterType === 'FIELD');
 
+      const fieldCommission = fieldShifts.reduce(
+        (sum, s) => sum + getCommissionFromSnapshot(s?.cashup?.snapshot),
+        0
+      );
       const fieldCash = fieldMap.get(e.id) ?? 0;
 
-      const shiftSnapshot = insideShift?.cashup?.snapshot ?? null;
+      const shiftSnapshot = insideShifts.length > 0
+        ? insideShifts[insideShifts.length - 1]?.cashup?.snapshot
+        : null;
 
       return {
         employeeId: e.id,
@@ -638,15 +649,15 @@ r.get("/daily-summary", async (req, res) => {
 
     // FIELD (cash collected)
     const fieldRows = await prisma.$queryRawUnsafe<any[]>(`
-      SELECT fd."waiterId" AS "employeeId",
+      SELECT e.id AS "employeeId",
              e.name,
              COALESCE(SUM(fr."cashCollected"),0) AS "total"
-      FROM "FieldDispatch" fd
+      FROM "FieldReturn" fr
+      JOIN "FieldDispatch" fd ON fd.id = fr."dispatchId"
       JOIN "Employee" e ON e.id = fd."waiterId"
-      LEFT JOIN "FieldReturn" fr ON fr."dispatchId" = fd.id
-      WHERE fd."date" >= $1
-        AND fd."date" <= $2
-      GROUP BY fd."waiterId", e.name
+      WHERE fr."createdAt" >= $1
+       AND fr."createdAt" <= $2
+      GROUP BY e.id, e.name
       ORDER BY "total" DESC
     `, start, end);
 
@@ -722,13 +733,12 @@ r.get("/daily-history", async (req, res) => {
 
     // FIELD totals (cash collected)
     const fieldRows = await prisma.$queryRawUnsafe<any[]>(`
-      SELECT DATE(fd."date") AS "day",
+      SELECT DATE(fr."createdAt") AS "day",
              COALESCE(SUM(fr."cashCollected"),0) AS "fieldTotal"
-      FROM "FieldDispatch" fd
-      LEFT JOIN "FieldReturn" fr ON fr."dispatchId" = fd.id
-      WHERE fd."date" >= $1
-        AND fd."date" <= $2
-      GROUP BY DATE(fd."date")
+      FROM "FieldReturn" fr
+      WHERE fr."createdAt" >= $1
+        AND fr."createdAt" <= $2
+      GROUP BY DATE(fr."createdAt")
     `, start, end);
 
     // Merge results safely

@@ -11,6 +11,7 @@ import { makeApi } from '@/src/lib/apiClient';
 import AdminNav from '@/src/components/AdminNav';
 import AdminApp from '@/src/components/AdminApp.client'; // wrapper to avoid SSR/CSR mismatch
 import { InsideCell, FieldCell } from '@/src/components/PreviewCells';
+import ZReportCard from '@/components/admin/ZReportCard';
 import ShiftLinesPanel from '@/src/components/admin/ShiftLinesPanel';
 
 // (Types unchanged)
@@ -259,23 +260,34 @@ function AdminMain({
 
       const rawItems = Array.isArray(empDaily?.items) ? empDaily.items : [];
 
-      const mapped = rawItems.map((row: any) => {
-        const insideSales = row?.inside?.dailySales ?? 0;
-        const fieldSales = row?.field?.cashCollected ?? 0;
-        const totalSales = insideSales + fieldSales;
+      const totals: Record<number, any> = {};
 
-        return {
-          employeeId: row.employeeId,
-          name: row.name,
-          role: row.role,
-          type: row.type,
-          insideSales,
-          fieldSales,
-          totalSales,
-        };
-      });
+      for (const row of rawItems) {
+        const empId = row.employeeId;
 
-      setEmployeeDaily(mapped);
+        if (!totals[empId]) {
+          totals[empId] = {
+            employeeId: empId,
+            name: row.name,
+            role: row.role,
+            type: row.type,
+            insideSales: 0,
+            fieldSales: 0,
+            totalSales: 0,
+          };
+        }
+
+        const inside = Number(row?.inside?.dailySales ?? 0);
+        const field = Number(row?.field?.cashCollected ?? 0);
+
+        totals[empId].insideSales += inside;
+        totals[empId].fieldSales += field;
+        totals[empId].totalSales =
+          totals[empId].insideSales + totals[empId].fieldSales;
+      }
+
+      setEmployeeDaily(Object.values(totals));
+
 
       // Best-effort: fetch today's shifts and aggregate totals per employee
       try {
@@ -733,6 +745,11 @@ function AdminMain({
       </div>
 
       {/* ================= DAILY REPORTING ================= */}
+      <ZReportCard
+        inside={dailySummary?.overall?.insideSales ?? 0}
+        field={dailySummary?.overall?.fieldSales ?? 0}
+        total={dailySummary?.overall?.totalSales ?? 0}
+      />
       <div className="rounded-2xl border border-slate-200 bg-white/90 shadow-sm p-4 sm:p-6 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
@@ -752,29 +769,7 @@ function AdminMain({
           />
         </div>
 
-        {/* Today Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="rounded-xl border border-slate-200 p-4 bg-slate-50">
-            <div className="text-xs text-slate-500">Inside Sales</div>
-            <div className="text-2xl font-bold text-slate-900 mt-1">
-              {formatKES(dailySummary?.overall?.insideSales ?? 0)}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 p-4 bg-slate-50">
-            <div className="text-xs text-slate-500">Field Sales</div>
-            <div className="text-2xl font-bold text-slate-900 mt-1">
-              {formatKES(dailySummary?.overall?.fieldSales ?? 0)}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-emerald-200 p-4 bg-emerald-50">
-            <div className="text-xs text-emerald-600">Total Sales</div>
-            <div className="text-2xl font-bold text-emerald-700 mt-1">
-              {formatKES(dailySummary?.overall?.totalSales ?? 0)}
-            </div>
-          </div>
-        </div>
+        
 
         {/* History Table */}
         <div className="overflow-x-auto">

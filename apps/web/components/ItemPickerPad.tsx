@@ -55,13 +55,6 @@ export default function ItemPickerPad({ items, onPick, onClose }: Props) {
     list = list.filter((i) => i.category === category);
   }
 
-
-    if (letter) {
-      list = list.filter((i) =>
-        i.name.toLowerCase().startsWith(letter.toLowerCase())
-      );
-    }
-
     if (q.trim()) {
       const needle = q.toLowerCase();
       list = list.filter((i) =>
@@ -86,7 +79,14 @@ export default function ItemPickerPad({ items, onPick, onClose }: Props) {
                onChange={(e) => setQ(e.target.value)}
                className="w-full rounded-lg border px-2 py-1 text-sm"
            />
-            <button onClick={onClose} className="ml-2 text-slate-500">
+            <button
+              onClick={() => {
+                setQ("");
+                setLetter(null);
+                onClose();
+              }}
+              className="ml-2 text-slate-500"
+            >
              <X size={16} />
            </button>
         </div>
@@ -100,7 +100,8 @@ export default function ItemPickerPad({ items, onPick, onClose }: Props) {
               type="button"
               onClick={() => {
                 setCategory(c);
-                setLetter(null); // reset letter when category changes
+                setLetter(null);
+                setQ("");
               }}
               className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition
                 ${
@@ -116,11 +117,24 @@ export default function ItemPickerPad({ items, onPick, onClose }: Props) {
 
         {/* A–Z Quick Filter */}
         <div className="flex flex-wrap gap-1 px-2 py-2 border-b">
+        <button
+          type="button"
+          onClick={() => {
+            setQ((prev) => prev.slice(0, -1));
+          }}
+          className="min-w-[28px] rounded-md px-2 py-1 text-xs font-semibold
+                     bg-rose-100 text-rose-700 hover:bg-rose-200"
+        >
+         ⌫
+        </button>
           {"ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((ch) => (
             <button
               key={ch}
               type="button"
-              onClick={() => setLetter(letter === ch ? null : ch)}
+              onClick={() => {
+                setLetter(ch);
+                setQ((prev) => prev + ch);
+              }}
               className={`min-w-[28px] rounded-md px-2 py-1 text-xs font-semibold
                 ${letter === ch
                   ? "bg-emerald-600 text-white"
@@ -147,7 +161,7 @@ export default function ItemPickerPad({ items, onPick, onClose }: Props) {
               {item.name}
             </div>
             <div className="text-[11px] font-medium text-slate-600">
-             {item.priceSell} KSh
+             KSh {item.priceSell}
             </div>
 
           </button>

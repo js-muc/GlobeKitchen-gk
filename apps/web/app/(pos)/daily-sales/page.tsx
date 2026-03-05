@@ -1619,12 +1619,22 @@ const mCancelSaleLine = useMutation({
                     value={itemQuery}
                     onChange={(e) => {
                       const v = e.target.value;
-                      setItemQuery(v);
-                      const match = menuItems.find((it: { name: string; id: any }) => `${it.name} (#${it.id})` === v || it.name === v);
-                      if (match) {
-                        handleItemPicked(match as ItemLite);
-                      }
-                    }}
+
+                      // store query
+                     setItemQuery(v);
+
+                     // clear selected item if user is typing again
+                     setItemId(0);
+
+                    // fuzzy search immediately
+                    const match = menuItems.find((it: any) =>
+                      it.name?.toLowerCase().includes(v.toLowerCase())
+                    );
+
+                    if (match) {
+                      handleItemPicked(match as ItemLite);
+                    }
+                  }}
                     onBlur={finalizeTypedItem}
                     disabled={!shift || isClosed || isUiLocked}
                     inputMode="search"
@@ -1649,7 +1659,6 @@ const mCancelSaleLine = useMutation({
                     />
                   )}
 
-                  <datalist id="menu-items-list">{menuItems.map((it: { id: React.Key; name: any }) => <option key={it.id} value={`${it.name} (#${it.id})`} />)}</datalist>
                   <p className="mt-1 text-xs text-slate-500">{itemId ? `Selected: ${resolveItemName(itemId)} (#${itemId})` : "Pick an item"}</p>
                 </div>
 

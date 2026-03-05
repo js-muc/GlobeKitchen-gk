@@ -59,16 +59,15 @@ function normalizeRow(row: unknown): ItemLite {
 export type { ItemLite };
 
 /** Server-side filtering if BE supports q=; else client-side fallback is handled by UI */
-export function useMenuItemsSearch(q: string, limit = 100) {
+export function useMenuItemsSearch(q: string, limit = 5000) {
   return useQuery<ItemLite[]>({
     queryKey: ["menu-items", "search", "v2", q, limit],
     queryFn: async () => {
       const params: Record<string, string | number> = { limit };
       const trimmed = q.trim();
 
-      if (trimmed.length > 0) {
-        params.q = trimmed;
-      }
+      // We intentionally DO NOT send q to server.
+      // POS search will be done locally for speed.
 
       const res = await api.get("/items", { params });
       const rows = Array.isArray(res.data?.data) ? res.data.data : res.data;
@@ -83,10 +82,12 @@ export function useMenuItemsSearch(q: string, limit = 100) {
         })
         .map((row: unknown) => normalizeRow(row));
 
-      // If server didn’t implement q, do a gentle client-side filter:
-      if (!("q" in params) || !params.q) return list;
+      
+      // Local POS search (multi-letter fast search)
+      if (!trimmed) return list;
 
-      const needle = String(params.q).toLowerCase();
+      const needle = trimmed.toLowerCase();
+
       return list.filter((x) =>
         String(x.name || "").toLowerCase().includes(needle)
       );
