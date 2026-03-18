@@ -1,18 +1,13 @@
 //GlobeKitchen\apps\web\app\admin\page.tsx
-'use client';
+"use client";
 
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
-import { makeApi } from '@/src/lib/apiClient';
-import AdminNav from '@/src/components/AdminNav';
-import AdminApp from '@/src/components/AdminApp.client'; // wrapper to avoid SSR/CSR mismatch
-import { InsideCell, FieldCell } from '@/src/components/PreviewCells';
-import ZReportCard from '@/components/admin/ZReportCard';
-import ShiftLinesPanel from '@/src/components/admin/ShiftLinesPanel';
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { makeApi } from "@/src/lib/apiClient";
+import AdminNav from "@/src/components/AdminNav";
+import AdminApp from "@/src/components/AdminApp.client"; // wrapper to avoid SSR/CSR mismatch
+import { InsideCell, FieldCell } from "@/src/components/PreviewCells";
+import ZReportCard from "@/components/admin/ZReportCard";
+import ShiftLinesPanel from "@/src/components/admin/ShiftLinesPanel";
 
 // (Types unchanged)
 interface Overview {
@@ -57,30 +52,32 @@ interface FinancialSummary {
   };
 }
 
-
 if (!process.env.NEXT_PUBLIC_CORE_API) {
-  throw new Error('NEXT_PUBLIC_CORE_API is not defined');
+  throw new Error("NEXT_PUBLIC_CORE_API is not defined");
 }
-
 
 /* currency formatter helper */
 const formatKES = (v: number) =>
-  new Intl.NumberFormat('en-KE', { style: 'currency', currency: 'KES', maximumFractionDigits: 0 }).format(v);
+  new Intl.NumberFormat("en-KE", {
+    style: "currency",
+    currency: "KES",
+    maximumFractionDigits: 0,
+  }).format(v);
 
 /* ---------------------- LoginCard (diagnostic + robust) ---------------------- */
 function LoginCard({ onLoggedIn }: { onLoggedIn: (token: string) => void }) {
-  const [email, setEmail] = useState('admin@example.com');
-  const [password, setPassword] = useState('Admin#123');
+  const [email, setEmail] = useState("admin@example.com");
+  const [password, setPassword] = useState("Admin#123");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [lastDebug, setLastDebug] = useState<string | null>(null); // visible debug
 
   async function submit() {
-    console.debug('[LoginCard] submit start', { email, busy });
-    setLastDebug('submit:start');
+    console.debug("[LoginCard] submit start", { email, busy });
+    setLastDebug("submit:start");
     if (busy) {
-      console.debug('[LoginCard] submit aborted: busy');
-      setLastDebug('submit:aborted-busy');
+      console.debug("[LoginCard] submit aborted: busy");
+      setLastDebug("submit:aborted-busy");
       return;
     }
 
@@ -88,44 +85,47 @@ function LoginCard({ onLoggedIn }: { onLoggedIn: (token: string) => void }) {
     setErr(null);
     try {
       const base = process.env.NEXT_PUBLIC_CORE_API!;
-      const url = `${base.replace(/\/$/, '')}/api/auth/login`;
-      console.debug('[LoginCard] request url', url);
-      setLastDebug('fetching');
+      const url = `${base.replace(/\/$/, "")}/api/auth/login`;
+      console.debug("[LoginCard] request url", url);
+      setLastDebug("fetching");
 
       const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
 
-      console.debug('[LoginCard] response status', res.status, res.statusText);
+      console.debug("[LoginCard] response status", res.status, res.statusText);
       setLastDebug(`response:${res.status}`);
 
       if (!res.ok) {
         const text = await res.text().catch(() => `${res.status}`);
-        console.warn('[LoginCard] login failed response', { status: res.status, text });
+        console.warn("[LoginCard] login failed response", {
+          status: res.status,
+          text,
+        });
         throw new Error(text || `status ${res.status}`);
       }
 
       const json = (await res.json()) as { token?: string };
       const token = json?.token;
       if (!token) {
-        console.warn('[LoginCard] no token in response', json);
-        throw new Error('No token returned');
+        console.warn("[LoginCard] no token in response", json);
+        throw new Error("No token returned");
       }
 
-      localStorage.setItem('adminJWT', token);
-      console.debug('[LoginCard] login success, token saved');
-      setLastDebug('login:success');
+      localStorage.setItem("adminJWT", token);
+      console.debug("[LoginCard] login success, token saved");
+      setLastDebug("login:success");
       onLoggedIn(token);
     } catch (e: unknown) {
-      console.warn('[LoginCard] submit error', e);
+      console.warn("[LoginCard] submit error", e);
 
-    // ✅ User-safe message
-    setErr("Wrong email or password. Please try again.");
+      // ✅ User-safe message
+      setErr("Wrong email or password. Please try again.");
 
-    // keep debug internally only
-    setLastDebug('error:invalid_credentials');
+      // keep debug internally only
+      setLastDebug("error:invalid_credentials");
     } finally {
       setBusy(false);
     }
@@ -134,10 +134,17 @@ function LoginCard({ onLoggedIn }: { onLoggedIn: (token: string) => void }) {
   // Extra: attach a global click logger (temporary debug) so we know clicks reach the document.
   React.useEffect(() => {
     function onDocClick(e: MouseEvent) {
-      console.debug('[LoginCard] doc click at', e.clientX, e.clientY, 'target=', (e.target as any)?.tagName);
+      console.debug(
+        "[LoginCard] doc click at",
+        e.clientX,
+        e.clientY,
+        "target=",
+        (e.target as any)?.tagName,
+      );
     }
-    document.addEventListener('click', onDocClick, { capture: true });
-    return () => document.removeEventListener('click', onDocClick, { capture: true });
+    document.addEventListener("click", onDocClick, { capture: true });
+    return () =>
+      document.removeEventListener("click", onDocClick, { capture: true });
   }, []);
 
   return (
@@ -147,12 +154,12 @@ function LoginCard({ onLoggedIn }: { onLoggedIn: (token: string) => void }) {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          console.debug('[LoginCard] form onSubmit fired');
-          setLastDebug('form:onSubmit');
+          console.debug("[LoginCard] form onSubmit fired");
+          setLastDebug("form:onSubmit");
           void submit();
         }}
         className="space-y-3"
-        style={{ zIndex: 9999, position: 'relative' }}
+        style={{ zIndex: 9999, position: "relative" }}
       >
         <label className="flex flex-col gap-1">
           <span className="text-xs text-slate-500">Email</span>
@@ -182,7 +189,7 @@ function LoginCard({ onLoggedIn }: { onLoggedIn: (token: string) => void }) {
           disabled={busy}
           className="rounded-lg px-4 py-2 bg-emerald-600 text-white text-sm font-medium disabled:opacity-50 w-full hover:bg-emerald-700"
         >
-          {busy ? 'Signing in…' : 'Sign in'}
+          {busy ? "Signing in…" : "Sign in"}
         </button>
       </form>
 
@@ -190,8 +197,6 @@ function LoginCard({ onLoggedIn }: { onLoggedIn: (token: string) => void }) {
     </div>
   );
 }
-
-
 
 /* ---------------------- AdminMain (kept logic & structure) ---------------------- */
 
@@ -205,8 +210,19 @@ function AdminMain({
   const api = useMemo(() => makeApi(token), [token]);
 
   const [selectedDate, setSelectedDate] = useState(
-    new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' })
+    new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" }),
   );
+
+  // ✅ Manual Entry State
+  const [manualEmployeeId, setManualEmployeeId] = useState<number | null>(null);
+  const [manualShiftId, setManualShiftId] = useState<number | null>(null);
+  const [manualItemId, setManualItemId] = useState<number | null>(null);
+  const [manualQty, setManualQty] = useState<number>(1);
+  const [manualPrice, setManualPrice] = useState<number>(0);
+  const [manualLoading, setManualLoading] = useState(false);
+  const [manualMsg, setManualMsg] = useState<string | null>(null);
+  const [items, setItems] = useState<any[]>([]);
+  const [selectedItem, setSelectedItem] = useState<any | null>(null);
 
   // data
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -217,12 +233,13 @@ function AdminMain({
   // financial summary (monthly + annual)
   const [financial, setFinancial] = useState<FinancialSummary | null>(null);
 
-
   // preview refresh tick for child cells
   const [tick, setTick] = useState(0);
 
   // aggregated totals per employee for today
-  const [employeeTotals, setEmployeeTotals] = useState<Record<number, number>>({});
+  const [employeeTotals, setEmployeeTotals] = useState<Record<number, number>>(
+    {},
+  );
   // ===== Daily Reporting State =====
   const [dailySummary, setDailySummary] = useState<any | null>(null);
   const [dailyHistory, setDailyHistory] = useState<any[]>([]);
@@ -242,18 +259,33 @@ function AdminMain({
       const y = now.getUTCFullYear();
       const m = now.getUTCMonth() + 1;
 
-      const [ov, emps, fin, summary, history, empDaily] = await Promise.all([
-       api.get<Overview>('/reports/overview'),
-       api.get<EmployeeRow[]>('/employees'),
-       api.get<FinancialSummary>(`/reports/financial-summary?year=${y}&month=${m}`),
-       api.get<any>(`/reports/daily-summary?date=${today}`),
-       api.get<any[]>(`/reports/daily-history?from=${today}&to=${today}`),
-       api.get<any>(`/reports/employee/daily?date=${today}`),
-      ]);
+      const [ov, emps, fin, summary, history, empDaily, itemsRes] =
+        await Promise.all([
+          api.get<Overview>("/reports/overview"),
+          api.get<EmployeeRow[]>("/employees"),
+          api.get<FinancialSummary>(
+            `/reports/financial-summary?year=${y}&month=${m}`,
+          ),
+          api.get<any>(`/reports/daily-summary?date=${today}`),
+          api.get<any[]>(`/reports/daily-history?from=${today}&to=${today}`),
+          api.get<any>(`/reports/employee/daily?date=${today}`),
+          api.get<any>("/items?limit=5000"),
+        ]);
 
       setFinancial(fin);
       setOverview(ov);
       setEmployees(emps.filter((e) => e.active === true));
+      let normalizedItems: any[] = [];
+
+      if (Array.isArray(itemsRes)) {
+        normalizedItems = itemsRes;
+      } else if (Array.isArray(itemsRes?.data)) {
+        normalizedItems = itemsRes.data;
+      } else {
+        normalizedItems = [];
+      }
+
+      setItems(normalizedItems);
 
       setDailySummary(summary);
       setDailyHistory(Array.isArray(history) ? history : []);
@@ -288,7 +320,6 @@ function AdminMain({
 
       setEmployeeDaily(Object.values(totals));
 
-
       // Best-effort: fetch today's shifts and aggregate totals per employee
       try {
         // endpoint: /daily-sales/shifts?dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD&limit=1000
@@ -309,24 +340,34 @@ function AdminMain({
           for (const s of rawShifts) {
             // check common numeric fields
             const value =
-              (s && (s.grossSales ?? s.total ?? s.netSales ?? s.amount ?? 0)) || 0;
-            const empId = Number(s.employeeId ?? s.employee_id ?? s.employee?.id ?? s.waiterId ?? s.waiter_id ?? 0);
+              (s && (s.grossSales ?? s.total ?? s.netSales ?? s.amount ?? 0)) ||
+              0;
+            const empId = Number(
+              s.employeeId ??
+                s.employee_id ??
+                s.employee?.id ??
+                s.waiterId ??
+                s.waiter_id ??
+                0,
+            );
             if (!empId || isNaN(empId)) continue;
             totalsMap[empId] = (totalsMap[empId] || 0) + Number(value || 0);
           }
           setEmployeeTotals(totalsMap);
-          console.debug('[AdminMain] aggregated employee totals', totalsMap);
+          console.debug("[AdminMain] aggregated employee totals", totalsMap);
         } else {
           // if no shifts array, clear totals to avoid stale values
           setEmployeeTotals({});
         }
       } catch (innerErr) {
-        console.warn('[AdminMain] failed to fetch/aggregate shifts (non-fatal)', innerErr);
+        console.warn(
+          "[AdminMain] failed to fetch/aggregate shifts (non-fatal)",
+          innerErr,
+        );
         setEmployeeTotals({});
       }
     } catch (e: unknown) {
-      const message =
-        e instanceof Error ? e.message : 'Failed to load';
+      const message = e instanceof Error ? e.message : "Failed to load";
       setError(message);
     } finally {
       setLoading(false);
@@ -343,15 +384,9 @@ function AdminMain({
       void loadTop();
       setTick((t) => t + 1);
     }
-    window.addEventListener(
-      'commission:changed',
-      onCommissionChanged,
-    );
+    window.addEventListener("commission:changed", onCommissionChanged);
     return () =>
-      window.removeEventListener(
-        'commission:changed',
-        onCommissionChanged,
-      );
+      window.removeEventListener("commission:changed", onCommissionChanged);
   }, [loadTop]);
 
   // payroll controls
@@ -368,21 +403,18 @@ function AdminMain({
       const qs = new URLSearchParams({
         year: String(year),
         month: String(month),
-        rerun: 'true',
+        rerun: "true",
       }).toString();
 
-      const r = await api.post<PayrollRunResponse>(
-        `/payroll/run?${qs}`,
-      );
+      const r = await api.post<PayrollRunResponse>(`/payroll/run?${qs}`);
       const count = Array.isArray(r.lines) ? r.lines.length : 0;
       setRunMsg(
-        `Run #${r.id} created with ${count} line${count === 1 ? '' : 's'}.`,
+        `Run #${r.id} created with ${count} line${count === 1 ? "" : "s"}.`,
       );
       await loadTop();
-      window.dispatchEvent(new Event('commission:changed'));
+      window.dispatchEvent(new Event("commission:changed"));
     } catch (e: unknown) {
-      const message =
-        e instanceof Error ? e.message : 'Run failed';
+      const message = e instanceof Error ? e.message : "Run failed";
       setRunMsg(message);
     } finally {
       setRunning(false);
@@ -390,15 +422,15 @@ function AdminMain({
   }
 
   function logout() {
-    localStorage.removeItem('adminJWT');
+    localStorage.removeItem("adminJWT");
     onLogout();
   }
 
   const insideEmployees = employees.filter(
-    (e) => (e.type || '').toUpperCase() === 'INSIDE',
+    (e) => (e.type || "").toUpperCase() === "INSIDE",
   );
   const fieldEmployees = employees.filter(
-    (e) => (e.type || '').toUpperCase() === 'FIELD',
+    (e) => (e.type || "").toUpperCase() === "FIELD",
   );
 
   const apiBase = process.env.NEXT_PUBLIC_CORE_API!;
@@ -406,9 +438,8 @@ function AdminMain({
   /* ------------------- SSE wiring (hardened) ------------------- */
   useEffect(() => {
     if (!token) return;
-    const base = apiBase.replace(/\/$/, '');
+    const base = apiBase.replace(/\/$/, "");
     const url = `${base}/api/realtime/stream?access_token=${encodeURIComponent(token)}`;
-
 
     let es: EventSource | null = null;
     let shouldStop = false;
@@ -425,22 +456,28 @@ function AdminMain({
 
       const eventName =
         (ev as any).type ||
-        (payload && (payload.event || payload.name || payload.finalTopic || payload.topic)) ||
-        'message';
+        (payload &&
+          (payload.event ||
+            payload.name ||
+            payload.finalTopic ||
+            payload.topic)) ||
+        "message";
 
-      if (eventName === 'commission:changed') {
-        window.dispatchEvent(new Event('commission:changed'));
+      if (eventName === "commission:changed") {
+        window.dispatchEvent(new Event("commission:changed"));
         return;
       }
 
       if (
-        eventName === 'daily-sales:changed' ||
-        eventName === 'daily-sales:active-shift-changed' ||
-        eventName === 'stock:changed' ||
-        eventName === 'employees:changed' ||
-        eventName === 'message' ||
-        String(eventName).startsWith('daily-sales') ||
-        String(payload?.finalTopic ?? payload?.topic ?? '').toString().includes('daily-sales')
+        eventName === "daily-sales:changed" ||
+        eventName === "daily-sales:active-shift-changed" ||
+        eventName === "stock:changed" ||
+        eventName === "employees:changed" ||
+        eventName === "message" ||
+        String(eventName).startsWith("daily-sales") ||
+        String(payload?.finalTopic ?? payload?.topic ?? "")
+          .toString()
+          .includes("daily-sales")
       ) {
         // refresh top-level data + totals aggregator
         void loadTop();
@@ -475,7 +512,7 @@ function AdminMain({
       try {
         es = new EventSource(url, { withCredentials: false } as any);
       } catch (err) {
-        console.warn('[SSE] EventSource constructor error', err);
+        console.warn("[SSE] EventSource constructor error", err);
         scheduleReconnect();
         return;
       }
@@ -494,15 +531,17 @@ function AdminMain({
       };
 
       const eventNames = [
-        'daily-sales:changed',
-        'daily-sales:active-shift-changed',
-        'commission:changed',
-        'stock:changed',
-        'employees:changed',
+        "daily-sales:changed",
+        "daily-sales:active-shift-changed",
+        "commission:changed",
+        "stock:changed",
+        "employees:changed",
       ];
       for (const name of eventNames) {
         try {
-          es.addEventListener(name, (evt: MessageEvent) => safeHandleEvent(evt));
+          es.addEventListener(name, (evt: MessageEvent) =>
+            safeHandleEvent(evt),
+          );
         } catch {
           // ignore
         }
@@ -528,9 +567,15 @@ function AdminMain({
     setLinesModalLoading(true);
     try {
       const today = selectedDate;
-      const base = (apiBase || '').replace(/\/$/, '');
+      const base = (apiBase || "").replace(/\/$/, "");
       const url = `${base}/api/daily-sales/shifts?dateFrom=${today}&dateTo=${today}&employeeId=${empId}&page=1&limit=10`;
-      const res = await fetch(url, { method: 'GET', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+      const res = await fetch(url, {
+        method: "GET",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setLinesModalError(String(json?.error ?? `status ${res.status}`));
@@ -538,9 +583,11 @@ function AdminMain({
         setSelectedShiftId(null);
         return;
       }
-      const shifts = Array.isArray(json?.shifts) ? json.shifts : json?.data?.shifts ?? [];
+      const shifts = Array.isArray(json?.shifts)
+        ? json.shifts
+        : (json?.data?.shifts ?? []);
       if (!shifts.length) {
-        setLinesModalError('No shifts found for this employee today.');
+        setLinesModalError("No shifts found for this employee today.");
         setSelectedShiftId(null);
         setLinesModalOpen(true);
         return;
@@ -558,8 +605,8 @@ function AdminMain({
       setSelectedShiftId(Number(pick.id));
       setLinesModalOpen(true);
     } catch (e: any) {
-      console.error('openLinesForEmployee err', e);
-      setLinesModalError(String(e?.message ?? 'Failed to load shifts'));
+      console.error("openLinesForEmployee err", e);
+      setLinesModalError(String(e?.message ?? "Failed to load shifts"));
       setSelectedShiftId(null);
       setLinesModalOpen(true);
     } finally {
@@ -573,6 +620,69 @@ function AdminMain({
     setLinesModalError(null);
   }
 
+  async function openManualShift() {
+    if (!manualEmployeeId) {
+      setManualMsg("Select employee first");
+      return;
+    }
+
+    setManualLoading(true);
+    setManualMsg(null);
+
+    try {
+      const res = await api.post<any>("/shifts/open", {
+        employeeId: manualEmployeeId,
+        pin: "1234", // ⚠️ TEMP (we fix later properly)
+        date: selectedDate,
+      });
+
+      const shiftId = res?.shift?.id ?? res?.data?.shift?.id ?? res?.id ?? null;
+
+      if (!shiftId) {
+        throw new Error("Shift creation failed (no id)");
+      }
+
+      setManualShiftId(shiftId);
+      setManualMsg(`Shift opened (#${shiftId})`);
+    } catch (e: any) {
+      setManualMsg(e?.message || "Failed to open shift");
+    } finally {
+      setManualLoading(false);
+    }
+  }
+
+  async function addManualLine() {
+    if (!manualShiftId || !manualItemId || manualQty <= 0) {
+      setManualMsg("Enter valid qty, select item, and open shift");
+      return;
+    }
+
+    setManualLoading(true);
+    setManualMsg(null);
+
+    try {
+      await api.post("/daily-sales/lines", {
+        shiftId: manualShiftId,
+        itemId: manualItemId,
+        qty: manualQty,
+        unitPrice: manualPrice,
+        unit: selectedItem?.unit ?? selectedItem?.measurement ?? "pcs",
+        //unit: selectedItem?.unit ?? "unit", // ✅ IMPORTANT
+      });
+
+      setManualMsg("Item added");
+      setSelectedItem(null);
+      setManualItemId(null);
+      setManualQty(1);
+      setManualPrice(0);
+      setTick((t) => t + 1);
+    } catch (e: any) {
+      setManualMsg(e?.message || "Failed to add line");
+    } finally {
+      setManualLoading(false);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-slate-100 p-4 sm:p-6 space-y-6">
       <AdminNav />
@@ -583,8 +693,7 @@ function AdminMain({
             Admin Dashboard
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Live overview of employees, menu, stock movements, and
-            payroll.
+            Live overview of employees, menu, stock movements, and payroll.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
@@ -619,30 +728,24 @@ function AdminMain({
         ) : overview ? (
           <>
             <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80 min-w-[160px]">
-              <div className="text-xs text-slate-500">
-                Employees
-              </div>
+              <div className="text-xs text-slate-500">Employees</div>
               <div className="text-2xl font-semibold mt-1 text-slate-900">
                 {overview.employeesCount}
               </div>
             </div>
             <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80 min-w-[160px]">
-              <div className="text-xs text-slate-500">
-                Menu Items
-              </div>
+              <div className="text-xs text-slate-500">Menu Items</div>
               <div className="text-2xl font-semibold mt-1 text-slate-900">
                 {overview.menuItemsCount}
               </div>
             </div>
             <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80 min-w-[160px]">
-              <div className="text-xs text-slate-500">
-                Stock Moves (Today)
-              </div>
+              <div className="text-xs text-slate-500">Stock Moves (Today)</div>
               <div className="text-2xl font-semibold mt-1 text-slate-900">
                 {overview.stockMovementsToday}
               </div>
               <div className="text-[11px] text-slate-500 mt-1">
-                Month to date:{' '}
+                Month to date:{" "}
                 <span className="font-medium">
                   {overview.stockMovementsMonth}
                 </span>
@@ -692,34 +795,28 @@ function AdminMain({
                   ? `Last: ${new Date(
                       overview.payroll.lastRun.createdAt,
                     ).toLocaleString()}`
-                  : 'No recent run'}
+                  : "No recent run"}
               </div>
             </div>
             <div className="rounded-2xl border border-slate-200 p-4 shadow-sm bg-white/80 flex flex-col gap-2">
-              <div className="text-xs text-slate-500 mb-1">
-                Payroll Control
-              </div>
+              <div className="text-xs text-slate-500 mb-1">Payroll Control</div>
               <div className="flex flex-wrap gap-2 items-center">
                 <select
                   className="border border-slate-200 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
                   value={month}
                   onChange={(e) => setMonth(Number(e.target.value))}
                 >
-                  {Array.from({ length: 12 }, (_, i) => i + 1).map(
-                    (m) => (
-                      <option key={m} value={m}>
-                        Month {m}
-                      </option>
-                    ),
-                  )}
+                  {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+                    <option key={m} value={m}>
+                      Month {m}
+                    </option>
+                  ))}
                 </select>
                 <input
                   type="number"
                   className="border border-slate-200 rounded-lg px-2 py-1 text-xs w-20 focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
                   value={year}
-                  onChange={(e) =>
-                    setYear(Number(e.target.value) || year)
-                  }
+                  onChange={(e) => setYear(Number(e.target.value) || year)}
                 />
                 <button
                   type="button"
@@ -727,13 +824,11 @@ function AdminMain({
                   disabled={running}
                   className="rounded-lg px-3 py-1.5 bg-emerald-600 text-white text-xs font-medium disabled:opacity-50 hover:bg-emerald-700"
                 >
-                  {running ? 'Running…' : 'Run Payroll'}
+                  {running ? "Running…" : "Run Payroll"}
                 </button>
               </div>
               {runMsg && (
-                <div className="text-[11px] text-slate-600 mt-1">
-                  {runMsg}
-                </div>
+                <div className="text-[11px] text-slate-600 mt-1">{runMsg}</div>
               )}
             </div>
           </>
@@ -761,7 +856,7 @@ function AdminMain({
             </p>
           </div>
           {/* Date Picke */}
-          <input  
+          <input
             type="date"
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}
@@ -769,7 +864,92 @@ function AdminMain({
           />
         </div>
 
+        {/* ================= MANUAL ENTRY ================= */}
         
+        <div className="rounded-2xl border border-emerald-200 bg-white shadow-sm p-4 space-y-4">
+          <div className="text-sm font-semibold text-emerald-700">
+            Manual Sales Entry (Power Loss Recovery)
+          </div>
+
+          {/* Employee select */}
+          <div className="flex gap-2 flex-wrap">
+            <select
+              className="border rounded px-2 py-1 text-sm"
+              value={manualEmployeeId ?? ""}
+              onChange={(e) => setManualEmployeeId(Number(e.target.value))}
+            >
+              <option value="">Select Employee</option>
+              {employees.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.name}
+                </option>
+              ))}
+            </select>
+
+            <button
+              onClick={openManualShift}
+              className="bg-emerald-600 text-white px-3 py-1 rounded text-sm"
+            >
+              Open Shift
+            </button>
+          </div>
+
+          {/* Add line */}
+          <div className="flex gap-2 flex-wrap">
+            <select
+              className="border px-2 py-1 rounded text-sm"
+              value={selectedItem?.id ?? ""}
+              onChange={(e) => {
+                const id = Number(e.target.value);
+                const item = items.find((i) => Number(i.id) === id);
+                setSelectedItem(item || null);
+
+                if (item) {
+                  setManualItemId(item.id);
+                  setManualPrice(
+                    Number(
+                      item.priceSell ?? item.price ?? item.sellingPrice ?? 0,
+                    ),
+                  );
+                }
+              }}
+            >
+              <option value="">Select Item</option>
+              {items.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.name}
+                </option>
+              ))}
+            </select>
+
+            <input
+              type="number"
+              placeholder="Qty"
+              value={manualQty}
+              onChange={(e) => setManualQty(Number(e.target.value))}
+              className="border px-2 py-1 rounded text-sm w-20"
+            />
+
+            <input
+              type="number"
+              value={manualPrice}
+              readOnly
+              className="border px-2 py-1 rounded text-sm w-24 bg-slate-100"
+            />
+
+            <button
+              onClick={addManualLine}
+              className="bg-blue-600 text-white px-3 py-1 rounded text-sm"
+            >
+              Add Item
+            </button>
+          </div>
+
+          {/* ✅ Status INSIDE the same parent */}
+          {manualMsg && (
+            <div className="text-xs text-slate-600">{manualMsg}</div>
+          )}
+        </div>
 
         {/* History Table */}
         <div className="overflow-x-auto">
@@ -786,75 +966,73 @@ function AdminMain({
               {dailyHistory.length > 0 ? (
                 dailyHistory.map((row, idx) => (
                   <tr key={idx} className="border-t border-slate-200">
-                  <td className="p-3 text-slate-700">{row.date}</td>
-                  <td className="p-3">{formatKES(row.insideSales ?? 0)}</td>
-                  <td className="p-3">{formatKES(row.fieldSales ?? 0)}</td>
-                  <td className="p-3 font-semibold">
-                    {formatKES(row.totalSales ?? 0)}
+                    <td className="p-3 text-slate-700">{row.date}</td>
+                    <td className="p-3">{formatKES(row.insideSales ?? 0)}</td>
+                    <td className="p-3">{formatKES(row.fieldSales ?? 0)}</td>
+                    <td className="p-3 font-semibold">
+                      {formatKES(row.totalSales ?? 0)}
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td
+                    colSpan={4}
+                    className="p-4 text-center text-xs text-slate-500"
+                  >
+                    No historical data available.
                   </td>
                 </tr>
-              ))
-            ) : (
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Employee Daily Breakdown */}
+      <div className="space-y-3">
+        <h3 className="text-sm font-semibold text-slate-800">
+          Employee Daily Breakdown
+        </h3>
+
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-sm border border-slate-200 rounded-lg overflow-hidden">
+            <thead className="bg-slate-100 text-slate-600 text-xs uppercase tracking-wide">
               <tr>
-                <td colSpan={4} className="p-4 text-center text-xs text-slate-500">
-                  No historical data available.
-                </td>
+                <th className="text-left p-3">Employee</th>
+                <th className="text-left p-3">Type</th>
+                <th className="text-left p-3">Inside Sales</th>
+                <th className="text-left p-3">Field Sales</th>
+                <th className="text-left p-3">Total</th>
               </tr>
-            )}
-        </tbody>
-      </table>
-    </div>
-  </div>
-
-  {/* Employee Daily Breakdown */}
-<div className="space-y-3">
-  <h3 className="text-sm font-semibold text-slate-800">
-    Employee Daily Breakdown
-  </h3>
-
-  <div className="overflow-x-auto">
-    <table className="min-w-full text-sm border border-slate-200 rounded-lg overflow-hidden">
-      <thead className="bg-slate-100 text-slate-600 text-xs uppercase tracking-wide">
-        <tr>
-          <th className="text-left p-3">Employee</th>
-          <th className="text-left p-3">Type</th>
-          <th className="text-left p-3">Inside Sales</th>
-          <th className="text-left p-3">Field Sales</th>
-          <th className="text-left p-3">Total</th>
-        </tr>
-      </thead>
-      <tbody>
-        {employeeDaily.length > 0 ? (
-          employeeDaily.map((row, idx) => (
-            <tr key={idx} className="border-t border-slate-200">
-              <td className="p-3 text-slate-700">
-                {row.name}
-              </td>
-              <td className="p-3 text-slate-500">
-                {row.type}
-              </td>
-              <td className="p-3">
-                {formatKES(row.insideSales ?? 0)}
-              </td>
-              <td className="p-3">
-                {formatKES(row.fieldSales ?? 0)}
-              </td>
-              <td className="p-3 font-semibold">
-                {formatKES(row.totalSales ?? 0)}
-              </td>
-            </tr>
-          ))
-        ) : (
-          <tr>
-            <td colSpan={5} className="p-4 text-center text-xs text-slate-500">
-              No employee daily sales found.
-            </td>
-          </tr>
-        )}
-      </tbody>
-    </table>
-  </div>
-</div>
+            </thead>
+            <tbody>
+              {employeeDaily.length > 0 ? (
+                employeeDaily.map((row, idx) => (
+                  <tr key={idx} className="border-t border-slate-200">
+                    <td className="p-3 text-slate-700">{row.name}</td>
+                    <td className="p-3 text-slate-500">{row.type}</td>
+                    <td className="p-3">{formatKES(row.insideSales ?? 0)}</td>
+                    <td className="p-3">{formatKES(row.fieldSales ?? 0)}</td>
+                    <td className="p-3 font-semibold">
+                      {formatKES(row.totalSales ?? 0)}
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="p-4 text-center text-xs text-slate-500"
+                  >
+                    No employee daily sales found.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
       {/* Employees lists (unchanged) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -863,23 +1041,15 @@ function AdminMain({
             <div className="font-medium text-slate-900">
               Inside Employees (Live Preview)
             </div>
-            <div className="text-xs text-slate-500">
-              Today (Inside)
-            </div>
+            <div className="text-xs text-slate-500">Today (Inside)</div>
           </div>
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead className="bg-slate-50">
                 <tr>
-                  <th className="text-left p-3 text-slate-600 text-xs">
-                    ID
-                  </th>
-                  <th className="text-left p-3 text-slate-600 text-xs">
-                    Name
-                  </th>
-                  <th className="text-left p-3 text-slate-600 text-xs">
-                    Role
-                  </th>
+                  <th className="text-left p-3 text-slate-600 text-xs">ID</th>
+                  <th className="text-left p-3 text-slate-600 text-xs">Name</th>
+                  <th className="text-left p-3 text-slate-600 text-xs">Role</th>
                   <th className="text-left p-3 text-slate-600 text-xs">
                     Table
                   </th>
@@ -896,24 +1066,15 @@ function AdminMain({
               </thead>
               <tbody>
                 {insideEmployees.map((e) => (
-                  <tr
-                    key={e.id}
-                    className="odd:bg-white even:bg-slate-50/70"
-                  >
+                  <tr key={e.id} className="odd:bg-white even:bg-slate-50/70">
+                    <td className="p-3 align-top text-slate-700">{e.id}</td>
+                    <td className="p-3 align-top text-slate-800">{e.name}</td>
+                    <td className="p-3 align-top text-slate-700">{e.role}</td>
                     <td className="p-3 align-top text-slate-700">
-                      {e.id}
-                    </td>
-                    <td className="p-3 align-top text-slate-800">
-                      {e.name}
+                      {e.tableCode ?? "—"}
                     </td>
                     <td className="p-3 align-top text-slate-700">
-                      {e.role}
-                    </td>
-                    <td className="p-3 align-top text-slate-700">
-                      {e.tableCode ?? '—'}
-                    </td>
-                    <td className="p-3 align-top text-slate-700">
-                      {e.phone ?? '—'}
+                      {e.phone ?? "—"}
                     </td>
                     <td className="p-3 align-top">
                       <div>
@@ -955,23 +1116,15 @@ function AdminMain({
             <div className="font-medium text-slate-900">
               Field Employees (Live Preview)
             </div>
-            <div className="text-xs text-slate-500">
-              Today (Field)
-            </div>
+            <div className="text-xs text-slate-500">Today (Field)</div>
           </div>
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead className="bg-slate-50">
                 <tr>
-                  <th className="text-left p-3 text-slate-600 text-xs">
-                    ID
-                  </th>
-                  <th className="text-left p-3 text-slate-600 text-xs">
-                    Name
-                  </th>
-                  <th className="text-left p-3 text-slate-600 text-xs">
-                    Role
-                  </th>
+                  <th className="text-left p-3 text-slate-600 text-xs">ID</th>
+                  <th className="text-left p-3 text-slate-600 text-xs">Name</th>
+                  <th className="text-left p-3 text-slate-600 text-xs">Role</th>
                   <th className="text-left p-3 text-slate-600 text-xs">
                     Phone
                   </th>
@@ -985,21 +1138,12 @@ function AdminMain({
               </thead>
               <tbody>
                 {fieldEmployees.map((e) => (
-                  <tr
-                    key={e.id}
-                    className="odd:bg-white even:bg-slate-50/70"
-                  >
+                  <tr key={e.id} className="odd:bg-white even:bg-slate-50/70">
+                    <td className="p-3 align-top text-slate-700">{e.id}</td>
+                    <td className="p-3 align-top text-slate-800">{e.name}</td>
+                    <td className="p-3 align-top text-slate-700">{e.role}</td>
                     <td className="p-3 align-top text-slate-700">
-                      {e.id}
-                    </td>
-                    <td className="p-3 align-top text-slate-800">
-                      {e.name}
-                    </td>
-                    <td className="p-3 align-top text-slate-700">
-                      {e.role}
-                    </td>
-                    <td className="p-3 align-top text-slate-700">
-                      {e.phone ?? '—'}
+                      {e.phone ?? "—"}
                     </td>
                     <td className="p-3 align-top">
                       <div>
@@ -1038,19 +1182,25 @@ function AdminMain({
       </div>
 
       <div className="text-xs text-slate-500">
-        Server:{' '}
-        <span className="font-mono break-all">{apiBase}</span>
+        Server: <span className="font-mono break-all">{apiBase}</span>
       </div>
 
       {/* Lines modal (shows ShiftLinesPanel) */}
       {linesModalOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-12">
-          <div className="absolute inset-0 bg-black/40" onClick={() => closeLinesModal()} />
+          <div
+            className="absolute inset-0 bg-black/40"
+            onClick={() => closeLinesModal()}
+          />
           <div className="relative z-10 w-full max-w-6xl rounded-2xl bg-white p-4 shadow-lg">
             <div className="flex items-center justify-between mb-3">
-              <div className="text-sm font-semibold text-slate-900">Shift Lines</div>
+              <div className="text-sm font-semibold text-slate-900">
+                Shift Lines
+              </div>
               <div className="flex items-center gap-2">
-                {linesModalLoading && <div className="text-xs text-slate-500">Loading…</div>}
+                {linesModalLoading && (
+                  <div className="text-xs text-slate-500">Loading…</div>
+                )}
                 <button
                   onClick={() => closeLinesModal()}
                   className="rounded px-3 py-1.5 text-xs bg-white border border-slate-200 hover:bg-slate-50"
@@ -1061,7 +1211,9 @@ function AdminMain({
             </div>
 
             {linesModalError ? (
-              <div className="rounded-lg border border-rose-100 bg-rose-50 px-3 py-2 text-sm text-rose-700">{linesModalError}</div>
+              <div className="rounded-lg border border-rose-100 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                {linesModalError}
+              </div>
             ) : selectedShiftId ? (
               <ShiftLinesPanel
                 shiftId={selectedShiftId}
@@ -1087,7 +1239,7 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     // read token only after mount (client-only)
     try {
-      const t = localStorage.getItem('adminJWT');
+      const t = localStorage.getItem("adminJWT");
       if (t) setToken(t);
     } catch {
       // ignore
@@ -1095,16 +1247,22 @@ export default function AdminDashboardPage() {
 
     // Keep storage listener to update token across tabs
     function onStorage(e: StorageEvent) {
-      if (e.key === 'adminJWT') setToken(e.newValue);
+      if (e.key === "adminJWT") setToken(e.newValue);
     }
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   // ALWAYS render AdminApp so server and client initial markup match.
   return (
     <AdminApp token={token} onLogout={() => setToken(null)}>
-      {token ? <AdminMain token={token} onLogout={() => setToken(null)} /> : <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-slate-100 p-4 sm:p-6 grid place-items-center"><LoginCard onLoggedIn={(t) => setToken(t)} /></div>}
+      {token ? (
+        <AdminMain token={token} onLogout={() => setToken(null)} />
+      ) : (
+        <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-slate-100 p-4 sm:p-6 grid place-items-center">
+          <LoginCard onLoggedIn={(t) => setToken(t)} />
+        </div>
+      )}
     </AdminApp>
   );
 }

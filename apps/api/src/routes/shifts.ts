@@ -32,10 +32,21 @@ function dateOnlyToUtc(ymd: string): Date {
 ================================ */
 const zOpen = z.object({
   employeeId: z.coerce.number().int().positive(),
-  pin: z.string().regex(/^\d{4}$/, "pin_must_be_4_digits"),
-  waiterType: z.enum(["INSIDE", "FIELD", "KITCHEN"]).optional().default("INSIDE"),
+  pin: z
+    .string()
+    .regex(/^\d{4}$/)
+    .optional(),
+  waiterType: z
+    .enum(["INSIDE", "FIELD", "KITCHEN"])
+    .optional()
+    .default("INSIDE"),
   notes: z.string().optional().nullable(),
   tableCode: z.string().optional().nullable(),
+  // ✅ ADD THIS LINE
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
 });
 
 const zReopen = z.object({
@@ -87,6 +98,7 @@ r.get("/current", async (req, res) => {
    (ALWAYS creates new shift)
 ================================ */
 r.post("/open", async (req, res) => {
+  const isAdmin = !!req.headers.authorization;
   const parsed = zOpen.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: "invalid_body" });
@@ -112,7 +124,7 @@ r.post("/open", async (req, res) => {
       return res.status(403).json({ error: "employee_not_active" });
     }
 
-    if (!employee.pinHash || !employee.pinSetAt) {
+    if (!isAdmin && (!employee.pinHash || !employee.pinSetAt)) {
       return res.status(403).json({ error: "pin_not_configured" });
     }
 
@@ -128,53 +140,59 @@ r.post("/open", async (req, res) => {
       return res.status(429).json({ error: "too_many_attempts" });
     }
 
-    const pinOk = await bcrypt.compare(pin, employee.pinHash);
 
-    if (!pinOk) {
-      pinAttempts.set(employeeId, {
-        count: (attempt?.count ?? 0) + 1,
-        lastFail: nowTs,
-      });
-      return res.status(401).json({ error: "authentication_failed" });
+    if (!isAdmin) {
+      if (!pin) {
+        return res.status(400).json({ error: "pin_required" });
+      }
+
+      const pinOk = await bcrypt.compare(pin, employee.pinHash!);
+
+      if (!pinOk) {
+        pinAttempts.set(employeeId, {
+          count: (attempt?.count ?? 0) + 1,
+          lastFail: nowTs,
+        });
+        return res.status(401).json({ error: "authentication_failed" });
+      }
+
+      // success → reset attempts
+      pinAttempts.delete(employeeId);
     }
-
-    // success → reset attempts
-    pinAttempts.delete(employeeId);
 
     /* ---- ALWAYS create new shift ---- */
     // 1. Get today (Nairobi)
-    const today = dateOnlyToUtc(ymdTodayNairobi());
+    const ymd = parsed.data.date ?? ymdTodayNairobi();
+    const today = dateOnlyToUtc(ymd);
 
     // 2. Check if employee already has an open shift today
     const existing = await prisma.shift.findFirst({
       where: {
-       employeeId,
-       date: today,
-       closedAt: null,
+        employeeId,
+        date: today,
+        closedAt: null,
       },
       orderBy: { openedAt: "desc" },
     });
 
     // 3. If exists, return it (DO NOT create new one)
-   if (existing) {
-     return res.json({ ok: true, shift: existing });
+    if (existing) {
+      return res.json({ ok: true, shift: existing });
     }
 
     // 4. Otherwise create a new shift
     const created = await prisma.shift.create({
       data: {
-       date: today,
-       employeeId,
-       waiterType: waiterType as any,
-       openedAt: new Date(),
-       notes: notes ?? null,
-       tableCode: tableCode ?? null,
+        date: today,
+        employeeId,
+        waiterType: waiterType as any,
+        openedAt: new Date(),
+        notes: notes ?? null,
+        tableCode: tableCode ?? null,
       },
     });
 
     return res.json({ ok: true, shift: created });
-
-
   } catch (err) {
     console.error("shifts/open error:", err);
     return res.status(500).json({ error: "internal" });

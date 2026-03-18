@@ -6,6 +6,7 @@ import { prisma } from "../lib/prisma.js"; // <- singleton PrismaClient instance
 import { Prisma, WaiterType } from "@prisma/client";
 import { createShiftIfInside } from "../services/shifts.js";
 import { broadcast } from "../lib/realtime.js";
+import { createOrderFromShift } from "../services/orders.fromShift.js";
 import jwt from "jsonwebtoken";
 
 const r = Router();
@@ -38,7 +39,10 @@ function requireAdminAuth(req: any, res: any, next: any) {
     const decoded = jwt.verify(token, secret) as any;
     if (!decoded) return res.status(401).json({ error: "unauthorized" });
     // normalize
-    req.user = { id: Number(decoded.sub ?? decoded.id ?? decoded.userId), raw: decoded };
+    req.user = {
+      id: Number(decoded.sub ?? decoded.id ?? decoded.userId),
+      raw: decoded,
+    };
     return next();
   } catch (err) {
     console.warn("requireAdminAuth: token verify failed", err);
@@ -89,7 +93,7 @@ async function computeAndUpsertInsideCommission(
   shiftId: number,
   employeeId: number,
   dateIso: string,
-  broadcastFn?: BroadcastFn
+  broadcastFn?: BroadcastFn,
 ) {
   // preserve your full original implementation (omitted here for brevity).
   // In your file include the same robust implementation you had previously.
@@ -107,12 +111,18 @@ async function computeAndUpsertInsideCommission(
 /** POST /api/daily-sales/shifts/open */
 const zOpen = z.object({
   employeeId: z.coerce.number().int().positive(),
-  waiterType: z.enum(["INSIDE", "FIELD", "KITCHEN"]).optional().default("INSIDE"),
+  waiterType: z
+    .enum(["INSIDE", "FIELD", "KITCHEN"])
+    .optional()
+    .default("INSIDE"),
   tableCode: z.string().optional().nullable(),
   openingFloat: z.number().optional().nullable(),
   notes: z.string().optional().nullable(),
   forceNew: z.boolean().optional().default(false),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
 });
 r.post("/shifts/open", async (_req, res) => {
   return res.status(410).json({
@@ -121,11 +131,16 @@ r.post("/shifts/open", async (_req, res) => {
   });
 });
 
-
 /** GET /api/daily-sales/shifts  (list paginated by date range) */
 const zListQuery = z.object({
-  dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  dateFrom: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  dateTo: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
   page: z.coerce.number().int().min(1).optional().default(1),
   limit: z.coerce.number().int().min(1).max(1000).optional().default(100),
   employeeId: z.coerce.number().int().positive().optional(),
@@ -133,7 +148,9 @@ const zListQuery = z.object({
 r.get("/shifts", async (req, res) => {
   const parsed = zListQuery.safeParse(req.query);
   if (!parsed.success) {
-    return res.status(400).json({ error: "invalid_query", detail: parsed.error.flatten() });
+    return res
+      .status(400)
+      .json({ error: "invalid_query", detail: parsed.error.flatten() });
   }
   const { dateFrom, dateTo, page, limit, employeeId } = parsed.data;
   try {
@@ -142,12 +159,20 @@ r.get("/shifts", async (req, res) => {
     const fromDate = dateOnlyToUtc(df);
     const toDate = dateOnlyToUtc(dt);
 
-    const where: any = { date: { gte: fromDate, lte: toDate }, waiterType: WaiterType.INSIDE };
+    const where: any = {
+      date: { gte: fromDate, lte: toDate },
+      waiterType: WaiterType.INSIDE,
+    };
     if (employeeId) where.employeeId = employeeId;
 
     const skip = (page - 1) * limit;
     const [shifts, total] = await Promise.all([
-      prisma.shift.findMany({ where, orderBy: { openedAt: "desc" }, skip, take: limit }),
+      prisma.shift.findMany({
+        where,
+        orderBy: { openedAt: "desc" },
+        skip,
+        take: limit,
+      }),
       prisma.shift.count({ where }),
     ]);
     return safeJson(res, { ok: true, shifts, total, page, limit });
@@ -174,7 +199,10 @@ r.get("/shifts/:id/summary", async (req, res) => {
     for (const l of lines) {
       const itemId = Number((l as any).itemId);
       const unit = (l as any).unit ?? "";
-      const price = typeof (l as any).unitPrice === "string" ? Number((l as any).unitPrice) : Number((l as any).unitPrice ?? 0);
+      const price =
+        typeof (l as any).unitPrice === "string"
+          ? Number((l as any).unitPrice)
+          : Number((l as any).unitPrice ?? 0);
       const qty = Number((l as any).qty ?? 0);
       if (!rows.has(itemId)) {
         rows.set(itemId, {
@@ -209,12 +237,17 @@ r.get("/shifts/:id/summary", async (req, res) => {
 
 /** NEW: GET /api/daily-sales/summary/daily?date=YYYY-MM-DD */
 const zDailySummaryQuery = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
 });
 r.get("/summary/daily", async (req, res) => {
   const parsed = zDailySummaryQuery.safeParse(req.query);
   if (!parsed.success) {
-    return res.status(400).json({ error: "invalid_query", detail: parsed.error.flatten() });
+    return res
+      .status(400)
+      .json({ error: "invalid_query", detail: parsed.error.flatten() });
   }
   const { date } = parsed.data;
   try {
@@ -227,7 +260,8 @@ r.get("/summary/daily", async (req, res) => {
       select: { id: true },
     });
 
-    if (!shifts.length) return safeJson(res, { byItem: [], totals: { cashDue: 0, lines: 0 } });
+    if (!shifts.length)
+      return safeJson(res, { byItem: [], totals: { cashDue: 0, lines: 0 } });
 
     const shiftIds = shifts.map((s) => s.id);
     const lines = await prisma.saleLine.findMany({
@@ -239,7 +273,10 @@ r.get("/summary/daily", async (req, res) => {
     for (const l of lines) {
       const itemId = Number((l as any).itemId);
       const unit = (l as any).unit ?? "";
-      const price = typeof (l as any).unitPrice === "string" ? Number((l as any).unitPrice) : Number((l as any).unitPrice ?? 0);
+      const price =
+        typeof (l as any).unitPrice === "string"
+          ? Number((l as any).unitPrice)
+          : Number((l as any).unitPrice ?? 0);
       const qty = Number((l as any).qty ?? 0);
       if (!rows.has(itemId)) {
         rows.set(itemId, {
@@ -281,12 +318,20 @@ r.get("/shifts/:id/lines", async (req, res) => {
   const id = Number(req.params.id);
   if (!id) return res.status(400).json({ error: "id_required" });
   const parsed = zLinesQuery.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ error: "invalid_query", detail: parsed.error.flatten() });
+  if (!parsed.success)
+    return res
+      .status(400)
+      .json({ error: "invalid_query", detail: parsed.error.flatten() });
   const { page, limit } = parsed.data;
   try {
     const skip = (page - 1) * limit;
     const [lines, total] = await Promise.all([
-      prisma.saleLine.findMany({ where: { shiftId: id } as any, orderBy: { createdAt: "asc" }, skip, take: limit }),
+      prisma.saleLine.findMany({
+        where: { shiftId: id } as any,
+        orderBy: { createdAt: "asc" },
+        skip,
+        take: limit,
+      }),
       prisma.saleLine.count({ where: { shiftId: id } as any }),
     ]);
     return safeJson(res, { ok: true, lines, total, page, limit });
@@ -308,11 +353,24 @@ const zAddLine = z.object({
 r.post("/lines", async (req, res) => {
   const parsed = zAddLine.safeParse(req.body);
   if (!parsed.success) {
-    console.error("[dailySales] /lines invalid body:", safeStringify(req.body), parsed.error.format());
-    return res.status(400).json({ error: "invalid_body", detail: parsed.error.flatten() });
+    console.error(
+      "[dailySales] /lines invalid body:",
+      safeStringify(req.body),
+      parsed.error.format(),
+    );
+    return res
+      .status(400)
+      .json({ error: "invalid_body", detail: parsed.error.flatten() });
   }
 
-  const { shiftId, itemId, qty: rawQty, unitPrice: rawUnitPrice, unit, note } = parsed.data;
+  const {
+    shiftId,
+    itemId,
+    qty: rawQty,
+    unitPrice: rawUnitPrice,
+    unit,
+    note,
+  } = parsed.data;
   try {
     const shift = await prisma.shift.findUnique({ where: { id: shiftId } });
     if (!shift) return res.status(404).json({ error: "shift_not_found" });
@@ -322,7 +380,9 @@ r.post("/lines", async (req, res) => {
     const unitPrice = Number(rawUnitPrice ?? 0) || 0;
     const numericTotal = qty * unitPrice;
     const totalValue =
-      Prisma && (Prisma as any).Decimal ? new (Prisma as any).Decimal(String(numericTotal)) : numericTotal;
+      Prisma && (Prisma as any).Decimal
+        ? new (Prisma as any).Decimal(String(numericTotal))
+        : numericTotal;
 
     const dataForCreate: any = {
       shiftId,
@@ -330,12 +390,19 @@ r.post("/lines", async (req, res) => {
       qty,
       unitPrice,
       total: totalValue,
-      date: new Date(),
+      date: new Date(shift.date),
       unit: typeof unit === "string" ? unit : "",
       note: typeof note === "string" ? note : null,
     };
 
     const line = await prisma.saleLine.create({ data: dataForCreate as any });
+    
+    // 🔥 Sync order with current shift lines (same as POS)
+    try {
+      await createOrderFromShift(shiftId);
+    } catch (err) {
+      console.warn("order sync failed", err);
+    }
 
     // Recompute aggregate totals for the shift from all lines
     try {
@@ -347,7 +414,11 @@ r.post("/lines", async (req, res) => {
       let sumTotal = 0;
       const maybeSum = (agg as any)?._sum?.total;
       if (maybeSum == null) sumTotal = 0;
-      else if (typeof maybeSum === "object" && maybeSum !== null && typeof (maybeSum as any).toNumber === "function")
+      else if (
+        typeof maybeSum === "object" &&
+        maybeSum !== null &&
+        typeof (maybeSum as any).toNumber === "function"
+      )
         sumTotal = (maybeSum as any).toNumber();
       else sumTotal = Number(maybeSum) || 0;
 
@@ -362,7 +433,10 @@ r.post("/lines", async (req, res) => {
       } as any);
 
       try {
-        const dateIso = updatedShift.date instanceof Date ? updatedShift.date.toISOString().slice(0, 10) : String(updatedShift.date || "");
+        const dateIso =
+          updatedShift.date instanceof Date
+            ? updatedShift.date.toISOString().slice(0, 10)
+            : String(updatedShift.date || "");
         broadcast("daily-sales:changed", { date: dateIso, shiftId });
       } catch (bErr) {
         console.warn("realtime broadcast failed (lines):", bErr);
@@ -370,11 +444,19 @@ r.post("/lines", async (req, res) => {
 
       return res.json({ ok: true, line, shift: updatedShift });
     } catch (aggErr) {
-      console.error("dailySales/addLine - aggregate/update shift totals failed", aggErr);
-      const fallbackShift = await prisma.shift.findUnique({ where: { id: shiftId } });
+      console.error(
+        "dailySales/addLine - aggregate/update shift totals failed",
+        aggErr,
+      );
+      const fallbackShift = await prisma.shift.findUnique({
+        where: { id: shiftId },
+      });
       try {
         if (fallbackShift) {
-          const dateIso = fallbackShift.date instanceof Date ? fallbackShift.date.toISOString().slice(0, 10) : String(fallbackShift.date || "");
+          const dateIso =
+            fallbackShift.date instanceof Date
+              ? fallbackShift.date.toISOString().slice(0, 10)
+              : String(fallbackShift.date || "");
           broadcast("daily-sales:changed", { date: dateIso, shiftId });
         }
       } catch (bErr) {
@@ -397,7 +479,10 @@ r.post("/lines/:id/cancel", requireAdminAuth, async (req, res) => {
   if (!id) return res.status(400).json({ error: "id_required" });
 
   const parsed = zCancelLineBody.safeParse(req.body ?? {});
-  if (!parsed.success) return res.status(400).json({ error: "invalid_body", detail: parsed.error.flatten() });
+  if (!parsed.success)
+    return res
+      .status(400)
+      .json({ error: "invalid_body", detail: parsed.error.flatten() });
   const { reason } = parsed.data;
 
   try {
@@ -405,19 +490,25 @@ r.post("/lines/:id/cancel", requireAdminAuth, async (req, res) => {
     if (!line) return res.status(404).json({ error: "line_not_found" });
 
     const qtyVal =
-      (line as any).qty && typeof (line as any).qty === "object" && typeof (line as any).qty.toNumber === "function"
+      (line as any).qty &&
+      typeof (line as any).qty === "object" &&
+      typeof (line as any).qty.toNumber === "function"
         ? (line as any).qty.toNumber()
         : Number((line as any).qty ?? 0);
 
     const totalVal =
-      (line as any).total && typeof (line as any).total === "object" && typeof (line as any).total.toNumber === "function"
+      (line as any).total &&
+      typeof (line as any).total === "object" &&
+      typeof (line as any).total.toNumber === "function"
         ? (line as any).total.toNumber()
         : Number((line as any).total ?? 0);
 
     const noteStr = (line as any).note ?? "";
-    const looksCancelled = qtyVal === 0 && totalVal === 0 && String(noteStr).includes("[CANCELLED]");
+    const looksCancelled =
+      qtyVal === 0 && totalVal === 0 && String(noteStr).includes("[CANCELLED]");
 
-    if (looksCancelled) return res.status(400).json({ error: "already_cancelled" });
+    if (looksCancelled)
+      return res.status(400).json({ error: "already_cancelled" });
 
     const oldQty = qtyVal;
     const oldTotal = totalVal;
@@ -430,7 +521,11 @@ r.post("/lines/:id/cancel", requireAdminAuth, async (req, res) => {
 
     // Attempt update with audit fields if schema supports them, else fallback to basic update
     const baseUpdate: any = { qty: 0 as any, total: 0 as any, note: newNote };
-    const auditUpdate = { ...baseUpdate, ...(userId ? { cancelledByUserId: userId } : {}), cancelledAt: now };
+    const auditUpdate = {
+      ...baseUpdate,
+      ...(userId ? { cancelledByUserId: userId } : {}),
+      cancelledAt: now,
+    };
 
     try {
       // Try to set audit fields (safe attempt)
@@ -452,7 +547,11 @@ r.post("/lines/:id/cancel", requireAdminAuth, async (req, res) => {
         let sumTotal = 0;
         const maybeSum = (agg as any)?._sum?.total;
         if (maybeSum == null) sumTotal = 0;
-        else if (typeof maybeSum === "object" && maybeSum !== null && typeof (maybeSum as any).toNumber === "function")
+        else if (
+          typeof maybeSum === "object" &&
+          maybeSum !== null &&
+          typeof (maybeSum as any).toNumber === "function"
+        )
           sumTotal = (maybeSum as any).toNumber();
         else sumTotal = Number(maybeSum) || 0;
 
@@ -466,20 +565,45 @@ r.post("/lines/:id/cancel", requireAdminAuth, async (req, res) => {
           } as any,
         } as any);
       } catch (aggErr) {
-        console.error("dailySales/cancelLine - aggregate/update shift totals failed", aggErr);
-        updatedShift = await prisma.shift.findUnique({ where: { id: updatedLineAttempt.shiftId } });
+        console.error(
+          "dailySales/cancelLine - aggregate/update shift totals failed",
+          aggErr,
+        );
+        updatedShift = await prisma.shift.findUnique({
+          where: { id: updatedLineAttempt.shiftId },
+        });
       }
 
       // compute commissions (preserve original logic)
       try {
         if (updatedShift && updatedShift.waiterType === "INSIDE") {
-          const dateIso = updatedShift.date instanceof Date ? updatedShift.date.toISOString().slice(0, 10) : String(updatedShift.date || "");
-          await computeAndUpsertInsideCommission(prisma, shiftId, Number(updatedShift.employeeId), dateIso, broadcast);
+          const dateIso =
+            updatedShift.date instanceof Date
+              ? updatedShift.date.toISOString().slice(0, 10)
+              : String(updatedShift.date || "");
+          await computeAndUpsertInsideCommission(
+            prisma,
+            shiftId,
+            Number(updatedShift.employeeId),
+            dateIso,
+            broadcast,
+          );
         } else {
-          const s = updatedShift ?? (await prisma.shift.findUnique({ where: { id: shiftId } }));
+          const s =
+            updatedShift ??
+            (await prisma.shift.findUnique({ where: { id: shiftId } }));
           if (s && s.waiterType === "INSIDE") {
-            const dateIso = s.date instanceof Date ? s.date.toISOString().slice(0, 10) : String(s.date || "");
-            await computeAndUpsertInsideCommission(prisma, shiftId, Number(s.employeeId), dateIso, broadcast);
+            const dateIso =
+              s.date instanceof Date
+                ? s.date.toISOString().slice(0, 10)
+                : String(s.date || "");
+            await computeAndUpsertInsideCommission(
+              prisma,
+              shiftId,
+              Number(s.employeeId),
+              dateIso,
+              broadcast,
+            );
           }
         }
       } catch (cErr) {
@@ -489,9 +613,14 @@ r.post("/lines/:id/cancel", requireAdminAuth, async (req, res) => {
       // broadcast changes
       try {
         const sid = updatedLineAttempt.shiftId;
-        const s = updatedShift ?? (await prisma.shift.findUnique({ where: { id: sid } }));
+        const s =
+          updatedShift ??
+          (await prisma.shift.findUnique({ where: { id: sid } }));
         if (s) {
-          const dateIso = s.date instanceof Date ? s.date.toISOString().slice(0, 10) : String(s.date || "");
+          const dateIso =
+            s.date instanceof Date
+              ? s.date.toISOString().slice(0, 10)
+              : String(s.date || "");
           broadcast("daily-sales:changed", { date: dateIso, shiftId: sid });
           broadcast("commission:changed", { date: dateIso });
         }
@@ -499,10 +628,17 @@ r.post("/lines/:id/cancel", requireAdminAuth, async (req, res) => {
         console.warn("realtime broadcast failed (cancelLine):", bErr);
       }
 
-      return res.json({ ok: true, line: updatedLineAttempt, shift: updatedShift });
+      return res.json({
+        ok: true,
+        line: updatedLineAttempt,
+        shift: updatedShift,
+      });
     } catch (attemptErr) {
       // fallback: schema didn't support audit fields or some DB issue -> do the original update
-      console.warn("cancelLine: update with audit fields failed, falling back to basic update", attemptErr);
+      console.warn(
+        "cancelLine: update with audit fields failed, falling back to basic update",
+        attemptErr,
+      );
       const updatedLine = await prisma.saleLine.update({
         where: { id },
         data: baseUpdate as any,
@@ -520,7 +656,11 @@ r.post("/lines/:id/cancel", requireAdminAuth, async (req, res) => {
         let sumTotal = 0;
         const maybeSum = (agg as any)?._sum?.total;
         if (maybeSum == null) sumTotal = 0;
-        else if (typeof maybeSum === "object" && maybeSum !== null && typeof (maybeSum as any).toNumber === "function")
+        else if (
+          typeof maybeSum === "object" &&
+          maybeSum !== null &&
+          typeof (maybeSum as any).toNumber === "function"
+        )
           sumTotal = (maybeSum as any).toNumber();
         else sumTotal = Number(maybeSum) || 0;
 
@@ -534,20 +674,45 @@ r.post("/lines/:id/cancel", requireAdminAuth, async (req, res) => {
           } as any,
         } as any);
       } catch (aggErr) {
-        console.error("dailySales/cancelLine - aggregate/update shift totals failed", aggErr);
-        updatedShift = await prisma.shift.findUnique({ where: { id: shiftId } });
+        console.error(
+          "dailySales/cancelLine - aggregate/update shift totals failed",
+          aggErr,
+        );
+        updatedShift = await prisma.shift.findUnique({
+          where: { id: shiftId },
+        });
       }
 
       // compute commission and broadcast (preserve original flow)
       try {
         if (updatedShift && updatedShift.waiterType === "INSIDE") {
-          const dateIso = updatedShift.date instanceof Date ? updatedShift.date.toISOString().slice(0, 10) : String(updatedShift.date || "");
-          await computeAndUpsertInsideCommission(prisma, shiftId, Number(updatedShift.employeeId), dateIso, broadcast);
+          const dateIso =
+            updatedShift.date instanceof Date
+              ? updatedShift.date.toISOString().slice(0, 10)
+              : String(updatedShift.date || "");
+          await computeAndUpsertInsideCommission(
+            prisma,
+            shiftId,
+            Number(updatedShift.employeeId),
+            dateIso,
+            broadcast,
+          );
         } else {
-          const s = updatedShift ?? (await prisma.shift.findUnique({ where: { id: shiftId } }));
+          const s =
+            updatedShift ??
+            (await prisma.shift.findUnique({ where: { id: shiftId } }));
           if (s && s.waiterType === "INSIDE") {
-            const dateIso = s.date instanceof Date ? s.date.toISOString().slice(0, 10) : String(s.date || "");
-            await computeAndUpsertInsideCommission(prisma, shiftId, Number(s.employeeId), dateIso, broadcast);
+            const dateIso =
+              s.date instanceof Date
+                ? s.date.toISOString().slice(0, 10)
+                : String(s.date || "");
+            await computeAndUpsertInsideCommission(
+              prisma,
+              shiftId,
+              Number(s.employeeId),
+              dateIso,
+              broadcast,
+            );
           }
         }
       } catch (cErr) {
@@ -555,9 +720,14 @@ r.post("/lines/:id/cancel", requireAdminAuth, async (req, res) => {
       }
 
       try {
-        const s = updatedShift ?? (await prisma.shift.findUnique({ where: { id: shiftId } }));
+        const s =
+          updatedShift ??
+          (await prisma.shift.findUnique({ where: { id: shiftId } }));
         if (s) {
-          const dateIso = s.date instanceof Date ? s.date.toISOString().slice(0, 10) : String(s.date || "");
+          const dateIso =
+            s.date instanceof Date
+              ? s.date.toISOString().slice(0, 10)
+              : String(s.date || "");
           broadcast("daily-sales:changed", { date: dateIso, shiftId });
           broadcast("commission:changed", { date: dateIso });
         }
@@ -642,6 +812,13 @@ r.post("/lines/:id/cancel-pos", async (req, res) => {
       },
     });
 
+    // ✅ create order from shift (manual entry behaves like POS)
+    try {
+      await createOrderFromShift(updatedShift.id);
+    } catch (err) {
+      console.warn("order creation failed (non-fatal):", err);
+    }
+
     // 6. Realtime update
     try {
       const dateIso =
@@ -666,7 +843,6 @@ r.post("/lines/:id/cancel-pos", async (req, res) => {
   }
 });
 
-
 /** PATCH /api/daily-sales/shifts/:id  (update shift metadata) */
 const zPatch = z.object({
   notes: z.string().optional().nullable(),
@@ -677,11 +853,20 @@ r.patch("/shifts/:id", async (req, res) => {
   const id = Number(req.params.id);
   if (!id) return res.status(400).json({ error: "id_required" });
   const parsed = zPatch.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: "invalid_body", detail: parsed.error.flatten() });
+  if (!parsed.success)
+    return res
+      .status(400)
+      .json({ error: "invalid_body", detail: parsed.error.flatten() });
   try {
-    const updated = await prisma.shift.update({ where: { id }, data: parsed.data as any });
+    const updated = await prisma.shift.update({
+      where: { id },
+      data: parsed.data as any,
+    });
     try {
-      const dateIso = updated.date instanceof Date ? updated.date.toISOString().slice(0, 10) : String(updated.date || "");
+      const dateIso =
+        updated.date instanceof Date
+          ? updated.date.toISOString().slice(0, 10)
+          : String(updated.date || "");
       broadcast("daily-sales:changed", { date: dateIso, shiftId: id });
     } catch (bErr) {
       console.warn("realtime broadcast failed (shifts/patch):", bErr);
@@ -700,12 +885,19 @@ r.post("/shifts/:id/close", async (req, res) => {
   try {
     const shift = await prisma.shift.findUnique({ where: { id } });
     if (!shift) return res.status(404).json({ error: "not_found" });
-    if (shift.closedAt) return res.status(400).json({ error: "already_closed" });
+    if (shift.closedAt)
+      return res.status(400).json({ error: "already_closed" });
     const now = new Date();
-    const updated = await prisma.shift.update({ where: { id }, data: { closedAt: now } as any });
+    const updated = await prisma.shift.update({
+      where: { id },
+      data: { closedAt: now } as any,
+    });
 
     try {
-      const dateIso = updated.date instanceof Date ? updated.date.toISOString().slice(0, 10) : String(updated.date || "");
+      const dateIso =
+        updated.date instanceof Date
+          ? updated.date.toISOString().slice(0, 10)
+          : String(updated.date || "");
       broadcast("daily-sales:changed", { date: dateIso, shiftId: id });
       broadcast("commission:changed", { date: dateIso });
     } catch (bErr) {
@@ -728,12 +920,19 @@ r.post("/shifts/close", async (req, res) => {
   try {
     const shift = await prisma.shift.findUnique({ where: { id: shiftId } });
     if (!shift) return res.status(404).json({ error: "not_found" });
-    if (shift.closedAt) return res.status(400).json({ error: "already_closed" });
+    if (shift.closedAt)
+      return res.status(400).json({ error: "already_closed" });
     const now = new Date();
-    const updated = await prisma.shift.update({ where: { id: shiftId }, data: { closedAt: now } as any });
+    const updated = await prisma.shift.update({
+      where: { id: shiftId },
+      data: { closedAt: now } as any,
+    });
 
     try {
-      const dateIso = updated.date instanceof Date ? updated.date.toISOString().slice(0, 10) : String(updated.date || "");
+      const dateIso =
+        updated.date instanceof Date
+          ? updated.date.toISOString().slice(0, 10)
+          : String(updated.date || "");
       broadcast("daily-sales:changed", { date: dateIso, shiftId });
       broadcast("commission:changed", { date: dateIso });
     } catch (bErr) {
@@ -756,9 +955,15 @@ r.post("/shifts/:id/reopen", async (req, res) => {
     if (!shift) return res.status(404).json({ error: "not_found" });
     if (!shift.closedAt) return safeJson(res, { ok: true, shift });
 
-    const updated = await prisma.shift.update({ where: { id }, data: { closedAt: null } as any });
+    const updated = await prisma.shift.update({
+      where: { id },
+      data: { closedAt: null } as any,
+    });
     try {
-      const dateIso = updated.date instanceof Date ? updated.date.toISOString().slice(0, 10) : String(updated.date || "");
+      const dateIso =
+        updated.date instanceof Date
+          ? updated.date.toISOString().slice(0, 10)
+          : String(updated.date || "");
       broadcast("daily-sales:changed", { date: dateIso, shiftId: id });
       broadcast("commission:changed", { date: dateIso });
     } catch (bErr) {
@@ -777,26 +982,44 @@ r.get("/shifts/today", async (req, res) => {
   try {
     const waiterType = String(req.query.waiterType ?? "") || undefined;
     const dateQ = String(req.query.date ?? "");
-    const ymd = dateQ && /^\d{4}-\d{2}-\d{2}$/.test(dateQ) ? dateQ : ymdTodayNairobi();
+    const ymd =
+      dateQ && /^\d{4}-\d{2}-\d{2}$/.test(dateQ) ? dateQ : ymdTodayNairobi();
     const from = dateOnlyToUtc(ymd);
     const to = dateOnlyToUtc(ymd);
 
     const where: any = { date: { gte: from, lte: to } };
     if (waiterType) where.waiterType = normalizeWaiterType(waiterType);
 
-    const shifts = await prisma.shift.findMany({ where, orderBy: { openedAt: "desc" } });
+    const shifts = await prisma.shift.findMany({
+      where,
+      orderBy: { openedAt: "desc" },
+    });
 
     const map = new Map<number, any>();
     for (const s of shifts) {
       const emp = Number((s as any).employeeId) || 0;
-      if (!map.has(emp)) map.set(emp, { employeeId: emp, employeeName: null, totalCashDue: 0, shifts: [] });
+      if (!map.has(emp))
+        map.set(emp, {
+          employeeId: emp,
+          employeeName: null,
+          totalCashDue: 0,
+          shifts: [],
+        });
       const entry = map.get(emp)!;
 
       let cashDueNum = 0;
       try {
-        const agg = await prisma.saleLine.aggregate({ _sum: { total: true }, where: { shiftId: (s as any).id } as any } as any);
+        const agg = await prisma.saleLine.aggregate({
+          _sum: { total: true },
+          where: { shiftId: (s as any).id } as any,
+        } as any);
         const sumTotal = (agg as any)?._sum?.total ?? 0;
-        cashDueNum = typeof sumTotal === "object" && sumTotal !== null && "toNumber" in (sumTotal as any) ? (sumTotal as any).toNumber() : Number(sumTotal ?? 0);
+        cashDueNum =
+          typeof sumTotal === "object" &&
+          sumTotal !== null &&
+          "toNumber" in (sumTotal as any)
+            ? (sumTotal as any).toNumber()
+            : Number(sumTotal ?? 0);
       } catch {
         cashDueNum = 0;
       }
@@ -815,7 +1038,10 @@ r.get("/shifts/today", async (req, res) => {
     const empIds = Array.from(map.keys()).filter(Boolean);
     if (empIds.length) {
       try {
-        const emps = await prisma.employee.findMany({ where: { id: { in: empIds } }, select: { id: true, name: true } } as any);
+        const emps = await prisma.employee.findMany({
+          where: { id: { in: empIds } },
+          select: { id: true, name: true },
+        } as any);
         for (const e of emps) {
           const m = map.get((e as any).id);
           if (m) m.employeeName = (e as any).name ?? `#${(e as any).id}`;
@@ -832,7 +1058,11 @@ r.get("/shifts/today", async (req, res) => {
       shifts: v.shifts,
     }));
 
-    return safeJson(res, { date: ymd, waiterType: waiterType ?? null, employees });
+    return safeJson(res, {
+      date: ymd,
+      waiterType: waiterType ?? null,
+      employees,
+    });
   } catch (err) {
     console.error("dailySales/today err", err);
     return res.status(500).json({ error: "internal" });
@@ -841,26 +1071,37 @@ r.get("/shifts/today", async (req, res) => {
 
 /* --------------------- Cashup routes (unchanged) --------------------- */
 
-
-
-
 // GET /api/daily-sales/shifts/:id/cashup
 r.get("/shifts/:id/cashup", async (req, res) => {
   const id = Number(req.params.id);
   if (!id) return res.status(400).json({ error: "id_required" });
 
   const hasCashup =
-    !!(prisma as any).shiftCashup || !!(prisma as any).ShiftCashup || !!(prisma as any).cashup || !!(prisma as any).Cashup;
+    !!(prisma as any).shiftCashup ||
+    !!(prisma as any).ShiftCashup ||
+    !!(prisma as any).cashup ||
+    !!(prisma as any).Cashup;
 
   try {
     if (!hasCashup) {
-      return res.status(404).json({ error: "cashup_not_supported", detail: "Cashup model not present in Prisma schema" });
+      return res
+        .status(404)
+        .json({
+          error: "cashup_not_supported",
+          detail: "Cashup model not present in Prisma schema",
+        });
     }
 
     const cashupModel =
-      (prisma as any).shiftCashup ?? (prisma as any).ShiftCashup ?? (prisma as any).cashup ?? (prisma as any).Cashup;
+      (prisma as any).shiftCashup ??
+      (prisma as any).ShiftCashup ??
+      (prisma as any).cashup ??
+      (prisma as any).Cashup;
 
-    const latest = await cashupModel.findFirst({ where: { shiftId: id } as any, orderBy: { createdAt: "desc" } as any } as any);
+    const latest = await cashupModel.findFirst({
+      where: { shiftId: id } as any,
+      orderBy: { createdAt: "desc" } as any,
+    } as any);
     if (!latest) return res.json({ ok: true, snapshot: null });
 
     const snap = latest.snapshot ?? latest.payload ?? latest.data ?? latest;
@@ -871,7 +1112,7 @@ r.get("/shifts/:id/cashup", async (req, res) => {
   }
 });
 
-/** 
+/**
  * POST /daily-sales/shifts/:id/cashup
  * Body: { submittedBy?: number|string, note?: string, close?: boolean, actualCash?: number }
  */
@@ -879,8 +1120,17 @@ r.post("/shifts/:id/cashup", async (req, res) => {
   const id = Number(req.params.id);
   if (!id) return res.status(400).json({ error: "id_required" });
 
-  const { submittedBy = null, note = null, close = false, actualCash = null } = req.body ?? {};
-  const cashupModel = (prisma as any).shiftCashup ?? (prisma as any).ShiftCashup ?? (prisma as any).cashup ?? (prisma as any).Cashup;
+  const {
+    submittedBy = null,
+    note = null,
+    close = false,
+    actualCash = null,
+  } = req.body ?? {};
+  const cashupModel =
+    (prisma as any).shiftCashup ??
+    (prisma as any).ShiftCashup ??
+    (prisma as any).cashup ??
+    (prisma as any).Cashup;
 
   try {
     const result = await prisma.$transaction(
@@ -927,19 +1177,31 @@ r.post("/shifts/:id/cashup", async (req, res) => {
         }));
 
         const totals = {
-          cashDue: Number(byItem.reduce((s: number, r: any) => s + (r.cashDue || 0), 0).toFixed(2)),
+          cashDue: Number(
+            byItem
+              .reduce((s: number, r: any) => s + (r.cashDue || 0), 0)
+              .toFixed(2),
+          ),
           lines: lines.length,
         };
 
-        const snapshot: any = { byItem, totals, createdAt: new Date().toISOString() };
+        const snapshot: any = {
+          byItem,
+          totals,
+          createdAt: new Date().toISOString(),
+        };
 
         if (close && !shift.closedAt) {
           const closedAtNow = new Date();
-          await tprisma.shift.update({ where: { id }, data: { closedAt: closedAtNow } as any });
+          await tprisma.shift.update({
+            where: { id },
+            data: { closedAt: closedAtNow } as any,
+          });
         }
 
         if (cashupModel && typeof cashupModel.create === "function") {
-          const submittedByStr = submittedBy != null ? String(submittedBy) : null;
+          const submittedByStr =
+            submittedBy != null ? String(submittedBy) : null;
           const createData: any = {
             shiftId: id,
             snapshot,
@@ -949,8 +1211,10 @@ r.post("/shifts/:id/cashup", async (req, res) => {
           };
 
           const modelKey =
-            Object.keys(tprisma).find((k) =>
-              String(k).toLowerCase().includes("shiftcashup") || String(k).toLowerCase().includes("cashup")
+            Object.keys(tprisma).find(
+              (k) =>
+                String(k).toLowerCase().includes("shiftcashup") ||
+                String(k).toLowerCase().includes("cashup"),
             ) || "shiftCashup";
 
           const upsertArgs: any = {
@@ -969,7 +1233,7 @@ r.post("/shifts/:id/cashup", async (req, res) => {
 
         return { cashup: null, snapshot };
       },
-      { maxWait: 20000 }
+      { maxWait: 20000 },
     );
 
     // Handle cash short -> SalaryDeduction
@@ -983,10 +1247,16 @@ r.post("/shifts/:id/cashup", async (req, res) => {
         if (!Number.isNaN(n)) expectedCash = n;
       }
 
-      const actualCashNum = actualCash !== null && actualCash !== undefined && actualCash !== "" ? Number(actualCash) : NaN;
+      const actualCashNum =
+        actualCash !== null && actualCash !== undefined && actualCash !== ""
+          ? Number(actualCash)
+          : NaN;
 
       if (!Number.isNaN(actualCashNum)) {
-        const shortAmount = Math.max(0, Number((expectedCash - actualCashNum).toFixed(2)));
+        const shortAmount = Math.max(
+          0,
+          Number((expectedCash - actualCashNum).toFixed(2)),
+        );
         if (shortAmount > 0) {
           const shift = await prisma.shift.findUnique({ where: { id } });
           if (shift && shift.waiterType === "INSIDE") {
@@ -996,21 +1266,27 @@ r.post("/shifts/:id/cashup", async (req, res) => {
                 amount: shortAmount,
                 reason: "LOSS",
                 note: `Inside shift ${shift.id} - cash short (expected=${expectedCash}, received=${actualCashNum})`,
-                date: new Date(),
+                date: new Date(shift.date),
               },
             });
           }
         }
       }
     } catch (dedErr) {
-      console.error("dailySales/cashup - failed to create inside cash short deduction", dedErr);
+      console.error(
+        "dailySales/cashup - failed to create inside cash short deduction",
+        dedErr,
+      );
     }
 
     // broadcast cashup/close change for this shift
     try {
       const s = await prisma.shift.findUnique({ where: { id } });
       if (s) {
-        const dateIso = s.date instanceof Date ? s.date.toISOString().slice(0, 10) : String(s.date || "");
+        const dateIso =
+          s.date instanceof Date
+            ? s.date.toISOString().slice(0, 10)
+            : String(s.date || "");
         broadcast("daily-sales:changed", { date: dateIso, shiftId: id });
         if (req.body?.close) broadcast("commission:changed", { date: dateIso });
       }
@@ -1020,12 +1296,12 @@ r.post("/shifts/:id/cashup", async (req, res) => {
 
     return res.json({ ok: true, ...result });
   } catch (err: any) {
-    if (err && err.status && err.body) return res.status(err.status).json(err.body);
+    if (err && err.status && err.body)
+      return res.status(err.status).json(err.body);
     console.error("dailySales/createCashup err", err);
     return res.status(500).json({ error: "internal" });
   }
 });
-
 
 /* remaining routes left unchanged — keep your original implementations here,
    including POST /shifts/:id/cashup, GET /shifts/:id/cashup, etc. */
