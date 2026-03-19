@@ -910,7 +910,7 @@ function AdminMain({
               onChange={(e) => setManualEmployeeId(Number(e.target.value))}
             >
               <option value="">Select Employee</option>
-              {employees.map((e) => (
+              {insideEmployees.map((e) => (
                 <option key={e.id} value={e.id}>
                   {e.name}
                 </option>
@@ -1149,7 +1149,7 @@ function AdminMain({
                     </td>
                     <td className="p-3 align-top">
                       <div>
-                        <InsideCell id={e.id} api={api} tick={tick} />
+                        <InsideCell dateISO={selectedDate} id={e.id} api={api} tick={tick} />
                         <div className="text-[12px] text-emerald-600 mt-1">
                           {formatKES(employeeTotals[e.id] ?? 0)}
                         </div>
@@ -1218,7 +1218,7 @@ function AdminMain({
                     </td>
                     <td className="p-3 align-top">
                       <div>
-                        <FieldCell id={e.id} api={api} tick={tick} />
+                        <FieldCell dateISO={selectedDate} id={e.id} api={api} tick={tick} />
                         <div className="text-[12px] text-emerald-600 mt-1">
                           {formatKES(employeeTotals[e.id] ?? 0)}
                         </div>

@@ -21,6 +21,7 @@ type DispatchCreateBodySingle = {
   qtyDispatched: number;
   priceEach: number;
   note?: string | null;
+  date?: string;
 };
 
 type RawMenuItem = {
@@ -109,6 +110,7 @@ export default function FieldDispatchPage() {
   /* -------------------- form -------------------- */
   const [waiterId, setWaiterId] = useState<number | ''>('');
   const [note, setNote] = useState<string>('');
+  const [dispatchDate, setDispatchDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [rows, setRows] = useState<Row[]>([]);
   const [editingQtyKey, setEditingQtyKey] = useState<string | null>(null);
 
@@ -362,6 +364,7 @@ export default function FieldDispatchPage() {
           qtyDispatched: v.qty,
           priceEach: v.price,
           note: note || null,
+          date: dispatchDate,
         };
 
         const resp = await api.post<{ id?: number | string }>(
@@ -625,6 +628,16 @@ export default function FieldDispatchPage() {
           </div>
         </div>
 
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-slate-500">Dispatch Date (for backdating)</span>
+          <input
+            type="date"
+            className="border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+            value={dispatchDate}
+            max={new Date().toISOString().slice(0, 10)}
+            onChange={(e) => setDispatchDate(e.target.value)}
+          />
+        </label>
         <label className="flex flex-col gap-1">
           <span className="text-xs text-slate-500">Note</span>
           <textarea

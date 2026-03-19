@@ -171,6 +171,7 @@ React.useEffect(() => {
   const [errLines, setErrLines] = useState<string | null>(null);
 
   const [form, setForm] = useState<Record<number, ReturnInput>>({});
+  const [returnDate, setReturnDate] = useState<string>(new Date().toISOString().slice(0, 10));
 
   function computeShortfall(line: DispatchLine, f: ReturnInput) {
     const expected = expectedCash(line, f);
@@ -191,7 +192,7 @@ React.useEffect(() => {
     try {
       const api = makeApi(token);
       const resp = await api.get<unknown>(
-        ENDPOINTS.dispatchListToday(Number(forWaiterId)),
+        ENDPOINTS.dispatchListToday(Number(forWaiterId), returnDate),
       );
 
       const raw: RawDispatchLine[] = Array.isArray(resp)
@@ -285,7 +286,7 @@ React.useEffect(() => {
     if (!token || !waiterId) return;
     void refreshLines(Number(waiterId));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, waiterId]); // re-map names when menu map arrives
+  }, [token, waiterId, returnDate]); // re-map names when menu map arrives
 
   /* -------------------- helpers -------------------- */
   function computeQtySold(line: DispatchLine, f: ReturnInput) {
@@ -415,8 +416,15 @@ React.useEffect(() => {
             Record returns, losses, and short cash per dispatch line.
           </p>
         </div>
-        <div className="text-xs text-slate-500 bg-slate-100 px-3 py-1.5 rounded-lg">
-          Date: {todayISO()}
+        <div className="flex flex-col gap-1">
+          <label className="text-xs text-slate-500">Select Date (for backdating)</label>
+          <input
+            type="date"
+            className="border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+            value={returnDate}
+            max={new Date().toISOString().slice(0, 10)}
+            onChange={(e) => setReturnDate(e.target.value)}
+          />
         </div>
       </div>
 
@@ -544,6 +552,7 @@ React.useEffect(() => {
                         }))
                       }
                       disabled={disabled}
+                      onWheel={(e) => e.currentTarget.blur()}
                     />
                   </div>
 
@@ -567,6 +576,7 @@ React.useEffect(() => {
                         }))
                       }
                       disabled={disabled}
+                      onWheel={(e) => e.currentTarget.blur()}
                     />
                   </div>
 
@@ -592,6 +602,7 @@ React.useEffect(() => {
                       }}
                       placeholder="0"
                       disabled={disabled}
+                      onWheel={(e) => e.currentTarget.blur()}
                     />
 
                   </div>
@@ -633,6 +644,7 @@ React.useEffect(() => {
                         }))
                       }
                       disabled={disabled}
+                      onWheel={(e) => e.currentTarget.blur()}
                       placeholder="Optional: e.g. breakage reason, remarks, route info…"
                     />
                   </div>

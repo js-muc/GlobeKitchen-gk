@@ -7,6 +7,7 @@ import { writeLimiter } from "../middlewares/rateLimit.js";
 import { requireAuth, requireAdmin } from "../middlewares/auth.js";
 import { z } from "zod";
 import { computeFieldCommission } from "../services/commission.js";
+import { broadcast } from "../lib/realtime.js";
 
 const prisma = new PrismaClient();
 const r = Router();
@@ -94,8 +95,20 @@ r.post(
           note,
         },
       });
+      
+      // Broadcast commission changes
+      try {
+        const dateISO = dispatch.date instanceof Date
+          ? dispatch.date.toISOString().slice(0, 10)
+          : String(dispatch.date).slice(0, 10);
+        broadcast("commission:changed", { date: dateISO });
+        broadcast("daily-sales:changed", { date: dateISO });
+      } catch (bErr) {
+        console.warn("realtime broadcast failed:", bErr);
+      }
 
       return res.status(201).json(serializeReturn(row));
+
     } catch (e: any) {
       if (e?.code === "P2002") {
         return res.status(409).json({ error: "duplicate_return", message: "Return already recorded for this dispatchId" });
@@ -256,6 +269,19 @@ r.post(
       // If transaction returned an early Response (error already sent), stop here.
       if (!(result as any)?.ok) {
         return;
+      }
+      // Broadcast commission changes to all connected clients
+      try {
+        const dispatch = await prisma.fieldDispatch.findUnique({ where: { id: dispatchId } });
+        if (dispatch) {
+          const dateISO = dispatch.date instanceof Date 
+            ? dispatch.date.toISOString().slice(0, 10) 
+            : String(dispatch.date).slice(0, 10);
+          broadcast("commission:changed", { date: dateISO });
+          broadcast("daily-sales:changed", { date: dateISO });
+        }
+      } catch (bErr) {
+        console.warn("realtime broadcast failed (field return):", bErr);
       }
 
       // ---------- NEW: create SalaryDeductions for loss + cash shortage ----------

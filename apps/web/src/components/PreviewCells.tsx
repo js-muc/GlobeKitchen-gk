@@ -41,10 +41,12 @@ function getErrorMessage(error: unknown, fallback: string): string {
  * InsideCell — small, fast preview used in the Admin Dashboard rows
  */
 export function InsideCell({
+  dateISO,
   id,
   api,
   tick,
 }: {
+  dateISO?: string;
   id: number;
   api: ApiClient;
   tick: number;
@@ -57,7 +59,8 @@ export function InsideCell({
 
     (async () => {
       try {
-        const r = await api.get<InsidePreview>(`/commission/inside/today/${id}`);
+        const url = `/commission/inside/today/${id}${dateISO ? "?dateISO=" + dateISO : ""}`;
+        const r = await api.get<InsidePreview>(url);
         if (!cancel) {
           setData(r);
           setErr(null);
@@ -70,7 +73,7 @@ export function InsideCell({
     return () => {
       cancel = true;
     };
-  }, [id, api, tick]);
+  }, [id, api, tick, dateISO]);
 
   if (err) {
     return <span className="text-[10px] font-medium text-rose-600">•</span>;
@@ -99,10 +102,12 @@ export function InsideCell({
  * FieldCell — small preview for field cash
  */
 export function FieldCell({
+  dateISO,
   id,
   api,
   tick,
 }: {
+  dateISO?: string;
   id: number;
   api: ApiClient;
   tick: number;
@@ -115,7 +120,8 @@ export function FieldCell({
 
     (async () => {
       try {
-        const r = await api.get<FieldPreview>(`/commission/field/today/${id}`);
+        const url = `/commission/field/today/${id}${dateISO ? "?dateISO=" + dateISO : ""}`;
+        const r = await api.get<FieldPreview>(url);
         if (!cancel) {
           setData(r);
           setErr(null);
@@ -128,7 +134,7 @@ export function FieldCell({
     return () => {
       cancel = true;
     };
-  }, [id, api, tick]);
+  }, [id, api, tick, dateISO]);
 
   if (err) {
     return <span className="text-[10px] font-medium text-rose-600">•</span>;

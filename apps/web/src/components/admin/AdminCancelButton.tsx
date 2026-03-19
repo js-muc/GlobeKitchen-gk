@@ -41,7 +41,8 @@ export default function AdminCancelButton({
       if (!res.ok) {
         const message = payload?.error ?? `Server returned ${res.status}`;
         setErr(String(message));
-        throw new Error(message);
+        setBusy(false);
+        return;
       }
       onSuccess?.(payload);
       setOpen(false);

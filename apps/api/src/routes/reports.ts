@@ -215,12 +215,13 @@ async function salesBetween(start: Date, end: Date) {
       AND "date" <  $2
   `, start, end);
 
-  // FIELD — actual cash collected
+  // FIELD — actual cash collected (using dispatch date for business day)
   const [field] = await prisma.$queryRawUnsafe<any[]>(`
-    SELECT COALESCE(SUM("cashCollected"), 0) AS total
-    FROM "FieldReturn"
-    WHERE "createdAt" >= $1
-      AND "createdAt" <  $2
+    SELECT COALESCE(SUM(fr."cashCollected"), 0) AS total
+    FROM "FieldReturn" fr
+    JOIN "FieldDispatch" fd ON fd.id = fr."dispatchId"
+    WHERE fd."date" >= $1
+      AND fd."date" <  $2
   `, start, end);
 
   return Number(inside?.total ?? 0) + Number(field?.total ?? 0);
@@ -234,14 +235,32 @@ const monthlySales = month
 const annualSales = await salesBetween(yearStart, yearEnd);
 
 async function commissionsBetween(start: Date, end: Date) {
-  const [row] = await prisma.$queryRawUnsafe<any[]>(`
-    SELECT COALESCE(SUM(pl."gross"), 0) AS total
-    FROM "PayrollLine" pl
-    JOIN "PayrollRun" pr ON pr.id = pl."payrollRunId"
-    WHERE pr."runAt" >= $1 AND pr."runAt" < $2
+  // Calculate commissions from BOTH sources:
+  // 1. SaleLine.commissionEarned - for FIELD employees (stored when return is confirmed)
+  // 2. ShiftCashup.snapshot.commission - for INSIDE employees (stored when commission is applied)
+  
+  // FIELD commissions from SaleLine
+  const [fieldRow] = await prisma.$queryRawUnsafe<any[]>(`
+    SELECT COALESCE(SUM("commissionEarned"), 0) AS total
+    FROM "SaleLine"
+    WHERE "date" >= $1 AND "date" < $2
+      AND "commissionEarned" IS NOT NULL
   `, start, end);
 
-  return Number(row?.total ?? 0);
+  // INSIDE commissions from ShiftCashup (where they're stored after applying)
+  const [insideRow] = await prisma.$queryRawUnsafe<any[]>(`
+    SELECT COALESCE(SUM(
+      (sc."snapshot"->>'commission')::numeric
+    ), 0) AS total
+    FROM "ShiftCashup" sc
+    JOIN "Shift" s ON s.id = sc."shiftId"
+    WHERE s."waiterType" = 'INSIDE'
+      AND s."date" >= $1 AND s."date" < $2
+      AND sc."snapshot" IS NOT NULL
+      AND (sc."snapshot"->>'commission') IS NOT NULL
+  `, start, end);
+
+  return Number(fieldRow?.total ?? 0) + Number(insideRow?.total ?? 0);
 }
 
 const monthlyCommissions = month
@@ -562,7 +581,7 @@ const shiftRows = await prisma.shift.findMany({
       LEFT JOIN "FieldReturn" fr ON fr."dispatchId" = fd.id
       WHERE fd."date" >= $1 AND fd."date" < $2
       GROUP BY fd."waiterId"
-    `, start, end);
+    `, startLocal, endLocal);
 
     const fieldMap = new Map<number, number>();
     (fieldRows || []).forEach((r: any) => { fieldMap.set(Number(r.waiterId), Number(r.cashCollected || 0)); });
@@ -655,8 +674,8 @@ r.get("/daily-summary", async (req, res) => {
       FROM "FieldReturn" fr
       JOIN "FieldDispatch" fd ON fd.id = fr."dispatchId"
       JOIN "Employee" e ON e.id = fd."waiterId"
-      WHERE fr."createdAt" >= $1
-       AND fr."createdAt" <= $2
+      WHERE fd."date" >= $1
+       AND fd."date" <= $2
       GROUP BY e.id, e.name
       ORDER BY "total" DESC
     `, start, end);
@@ -733,12 +752,13 @@ r.get("/daily-history", async (req, res) => {
 
     // FIELD totals (cash collected)
     const fieldRows = await prisma.$queryRawUnsafe<any[]>(`
-      SELECT DATE(fr."createdAt") AS "day",
+      SELECT DATE(fd."date") AS "day",
              COALESCE(SUM(fr."cashCollected"),0) AS "fieldTotal"
       FROM "FieldReturn" fr
-      WHERE fr."createdAt" >= $1
-        AND fr."createdAt" <= $2
-      GROUP BY DATE(fr."createdAt")
+      JOIN "FieldDispatch" fd ON fd.id = fr."dispatchId"
+      WHERE fd."date" >= $1
+        AND fd."date" <= $2
+      GROUP BY DATE(fd."date")
     `, start, end);
 
     // Merge results safely
