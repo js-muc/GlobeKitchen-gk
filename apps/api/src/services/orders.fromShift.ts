@@ -8,10 +8,22 @@ const prisma = new PrismaClient();
  */
 export async function createOrderFromShift(shiftId: number) {
   // 1️⃣ If order already exists, return it
-  // 🔥 Always refresh order snapshot (match POS behavior)
-  await prisma.order.deleteMany({
+  const existing = await prisma.order.findFirst({
     where: { shiftId },
+    include: { items: true },
   });
+
+  if (existing) {
+    return {
+      ...existing,
+      items: existing.items.map((i) => ({
+        ...i,
+        quantity: Number((i as any).qty),
+      })),
+    };
+  }
+
+  // 2️⃣ Load shift + active sale lines
 
   // 2️⃣ Load shift + active sale lines
   const shift = await prisma.shift.findUnique({

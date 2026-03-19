@@ -393,13 +393,14 @@ r.post("/lines", async (req, res) => {
       date: new Date(shift.date),
       unit: typeof unit === "string" ? unit : "",
       note: typeof note === "string" ? note : null,
+      status: "ACTIVE", // ✅ ADD THIS
     };
 
     const line = await prisma.saleLine.create({ data: dataForCreate as any });
     
     // 🔥 Sync order with current shift lines (same as POS)
     try {
-      await createOrderFromShift(shiftId);
+      
     } catch (err) {
       console.warn("order sync failed", err);
     }
