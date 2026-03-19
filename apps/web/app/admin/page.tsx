@@ -240,6 +240,9 @@ function AdminMain({
   const [employeeTotals, setEmployeeTotals] = useState<Record<number, number>>(
     {},
   );
+  
+  // Employee view toggle state
+  const [employeeView, setEmployeeView] = useState<"all" | "inside" | "field">("all");
   // ===== Daily Reporting State =====
   const [dailySummary, setDailySummary] = useState<any | null>(null);
   const [dailyHistory, setDailyHistory] = useState<any[]>([]);
@@ -1105,150 +1108,197 @@ function AdminMain({
         </div>
       </div>
 
-      {/* Employees lists (unchanged) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="rounded-2xl border border-slate-200 overflow-hidden bg-white/80 shadow-sm">
-          <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-            <div className="font-medium text-slate-900">
-              Inside Employees (Live Preview)
-            </div>
-            <div className="text-xs text-slate-500">Today (Inside)</div>
+      {/* Employees lists with modern toggle */}
+      <div className="space-y-4">
+        {/* Modern View Toggle */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h2 className="text-lg sm:text-xl font-semibold text-slate-900">
+              Employee Sales Preview
+            </h2>
+            <p className="text-xs text-slate-500">
+              Live sales preview by employee
+            </p>
           </div>
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead className="bg-slate-50">
-                <tr>
-                  <th className="text-left p-3 text-slate-600 text-xs">ID</th>
-                  <th className="text-left p-3 text-slate-600 text-xs">Name</th>
-                  <th className="text-left p-3 text-slate-600 text-xs">Role</th>
-                  <th className="text-left p-3 text-slate-600 text-xs">
-                    Table
-                  </th>
-                  <th className="text-left p-3 text-slate-600 text-xs">
-                    Phone
-                  </th>
-                  <th className="text-left p-3 text-slate-600 text-xs">
-                    Today (Inside)
-                  </th>
-                  <th className="text-left p-3 text-slate-600 text-xs">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {insideEmployees.map((e) => (
-                  <tr key={e.id} className="odd:bg-white even:bg-slate-50/70">
-                    <td className="p-3 align-top text-slate-700">{e.id}</td>
-                    <td className="p-3 align-top text-slate-800">{e.name}</td>
-                    <td className="p-3 align-top text-slate-700">{e.role}</td>
-                    <td className="p-3 align-top text-slate-700">
-                      {e.tableCode ?? "—"}
-                    </td>
-                    <td className="p-3 align-top text-slate-700">
-                      {e.phone ?? "—"}
-                    </td>
-                    <td className="p-3 align-top">
-                      <div>
-                        <InsideCell dateISO={selectedDate} id={e.id} api={api} tick={tick} />
-                        <div className="text-[12px] text-emerald-600 mt-1">
-                          {formatKES(employeeTotals[e.id] ?? 0)}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="p-3 align-top">
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => void openLinesForEmployee(e.id)}
-                          className="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs bg-white hover:bg-slate-50"
-                        >
-                          View lines
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-                {insideEmployees.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan={7}
-                      className="p-4 text-xs text-slate-500 text-center"
-                    >
-                      No inside employees.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-slate-500">View:</span>
+            <div className="flex rounded-lg border border-slate-200 overflow-hidden">
+              <button
+                onClick={() => setEmployeeView("all")}
+                className={`px-3 py-1.5 text-xs font-medium transition-colors ${
+                  employeeView === "all"
+                    ? "bg-emerald-600 text-white"
+                    : "bg-white text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                All ({insideEmployees.length + fieldEmployees.length})
+              </button>
+              <button
+                onClick={() => setEmployeeView("inside")}
+                className={`px-3 py-1.5 text-xs font-medium transition-colors border-l border-slate-200 ${
+                  employeeView === "inside"
+                    ? "bg-emerald-600 text-white"
+                    : "bg-white text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                Inside ({insideEmployees.length})
+              </button>
+              <button
+                onClick={() => setEmployeeView("field")}
+                className={`px-3 py-1.5 text-xs font-medium transition-colors border-l border-slate-200 ${
+                  employeeView === "field"
+                    ? "bg-emerald-600 text-white"
+                    : "bg-white text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                Field ({fieldEmployees.length})
+              </button>
+            </div>
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 overflow-hidden bg-white/80 shadow-sm">
-          <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-            <div className="font-medium text-slate-900">
-              Field Employees (Live Preview)
+        {/* Employee cards grid - responsive */}
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {/* Modern Card Grid for Employees */}
+          {(employeeView === "all" || employeeView === "inside") && (
+            <div className="rounded-2xl border border-emerald-200 overflow-hidden bg-white/80 shadow-sm">
+              <div className="p-4 border-b border-emerald-200 bg-emerald-50/50 flex items-center justify-between">
+                <div className="font-medium text-emerald-800 flex items-center gap-2">
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                  </svg>
+                  Inside Employees
+                </div>
+                <span className="text-xs bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">
+                  {insideEmployees.length}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-sm">
+                  <thead className="bg-emerald-50/50">
+                    <tr>
+                      <th className="text-left p-3 text-emerald-700 text-xs font-medium">ID</th>
+                      <th className="text-left p-3 text-emerald-700 text-xs font-medium">Name</th>
+                      <th className="text-left p-3 text-emerald-700 text-xs font-medium">Role</th>
+                      <th className="text-left p-3 text-emerald-700 text-xs font-medium">Table</th>
+                      <th className="text-left p-3 text-emerald-700 text-xs font-medium">Today</th>
+                      <th className="text-left p-3 text-emerald-700 text-xs font-medium">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {insideEmployees.map((e) => (
+                      <tr key={e.id} className="odd:bg-white even:bg-emerald-50/30 hover:bg-emerald-50 transition-colors">
+                        <td className="p-3 align-top text-slate-700">{e.id}</td>
+                        <td className="p-3 align-top font-medium text-slate-800">{e.name}</td>
+                        <td className="p-3 align-top text-slate-700">{e.role}</td>
+                        <td className="p-3 align-top text-slate-700">{e.tableCode ?? "—"}</td>
+                        <td className="p-3 align-top">
+                          <InsideCell dateISO={selectedDate} id={e.id} api={api} tick={tick} />
+                          <div className="text-[12px] text-emerald-600 mt-1 font-medium">
+                            {formatKES(employeeTotals[e.id] ?? 0)}
+                          </div>
+                        </td>
+                        <td className="p-3 align-top">
+                          <button
+                            onClick={() => void openLinesForEmployee(e.id)}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 px-3 py-1.5 text-xs bg-white text-emerald-700 hover:bg-emerald-50 transition-colors"
+                          >
+                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                            </svg>
+                            View
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {insideEmployees.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="p-4 text-xs text-slate-500 text-center">
+                          No inside employees.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <div className="text-xs text-slate-500">Today (Field)</div>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead className="bg-slate-50">
-                <tr>
-                  <th className="text-left p-3 text-slate-600 text-xs">ID</th>
-                  <th className="text-left p-3 text-slate-600 text-xs">Name</th>
-                  <th className="text-left p-3 text-slate-600 text-xs">Role</th>
-                  <th className="text-left p-3 text-slate-600 text-xs">
-                    Phone
-                  </th>
-                  <th className="text-left p-3 text-slate-600 text-xs">
-                    Today (Field)
-                  </th>
-                  <th className="text-left p-3 text-slate-600 text-xs">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {fieldEmployees.map((e) => (
-                  <tr key={e.id} className="odd:bg-white even:bg-slate-50/70">
-                    <td className="p-3 align-top text-slate-700">{e.id}</td>
-                    <td className="p-3 align-top text-slate-800">{e.name}</td>
-                    <td className="p-3 align-top text-slate-700">{e.role}</td>
-                    <td className="p-3 align-top text-slate-700">
-                      {e.phone ?? "—"}
-                    </td>
-                    <td className="p-3 align-top">
-                      <div>
-                        <FieldCell dateISO={selectedDate} id={e.id} api={api} tick={tick} />
-                        <div className="text-[12px] text-emerald-600 mt-1">
-                          {formatKES(employeeTotals[e.id] ?? 0)}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="p-3 align-top">
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => void openLinesForEmployee(e.id)}
-                          className="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs bg-white hover:bg-slate-50"
-                        >
-                          View lines
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-                {fieldEmployees.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="p-4 text-xs text-slate-500 text-center"
-                    >
-                      No field employees.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+          )}
+
+          {(employeeView === "all" || employeeView === "field") && (
+            <div className="rounded-2xl border border-blue-200 overflow-hidden bg-white/80 shadow-sm">
+              <div className="p-4 border-b border-blue-200 bg-blue-50/50 flex items-center justify-between">
+                <div className="font-medium text-blue-800 flex items-center gap-2">
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                  </svg>
+                  Field Employees
+                </div>
+                <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
+                  {fieldEmployees.length}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-sm">
+                  <thead className="bg-blue-50/50">
+                    <tr>
+                      <th className="text-left p-3 text-blue-700 text-xs font-medium">ID</th>
+                      <th className="text-left p-3 text-blue-700 text-xs font-medium">Name</th>
+                      <th className="text-left p-3 text-blue-700 text-xs font-medium">Role</th>
+                      <th className="text-left p-3 text-blue-700 text-xs font-medium">Phone</th>
+                      <th className="text-left p-3 text-blue-700 text-xs font-medium">Today</th>
+                      <th className="text-left p-3 text-blue-700 text-xs font-medium">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {fieldEmployees.map((e) => (
+                      <tr key={e.id} className="odd:bg-white even:bg-blue-50/30 hover:bg-blue-50 transition-colors">
+                        <td className="p-3 align-top text-slate-700">{e.id}</td>
+                        <td className="p-3 align-top font-medium text-slate-800">{e.name}</td>
+                        <td className="p-3 align-top text-slate-700">{e.role}</td>
+                        <td className="p-3 align-top text-slate-700">{e.phone ?? "—"}</td>
+                        <td className="p-3 align-top">
+                          <FieldCell dateISO={selectedDate} id={e.id} api={api} tick={tick} />
+                          <div className="text-[12px] text-blue-600 mt-1 font-medium">
+                            {formatKES(employeeTotals[e.id] ?? 0)}
+                          </div>
+                        </td>
+                        <td className="p-3 align-top">
+                          <button
+                            onClick={() => void openLinesForEmployee(e.id)}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 px-3 py-1.5 text-xs bg-white text-blue-700 hover:bg-blue-50 transition-colors"
+                          >
+                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                            </svg>
+                            View
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {fieldEmployees.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="p-4 text-xs text-slate-500 text-center">
+                          No field employees.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {employeeView === "all" && insideEmployees.length === 0 && fieldEmployees.length === 0 && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
+              <svg className="w-12 h-12 mx-auto text-slate-300 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+              </svg>
+              <p className="text-slate-500 text-sm">No employees found.</p>
+            </div>
+          )}
         </div>
       </div>
 
