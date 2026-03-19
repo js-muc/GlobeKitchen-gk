@@ -235,32 +235,81 @@ const monthlySales = month
 const annualSales = await salesBetween(yearStart, yearEnd);
 
 async function commissionsBetween(start: Date, end: Date) {
-  // Calculate commissions from BOTH sources:
-  // 1. SaleLine.commissionEarned - for FIELD employees (stored when return is confirmed)
-  // 2. ShiftCashup.snapshot.commission - for INSIDE employees (stored when commission is applied)
+  // Calculate commissions on-the-fly (same as payroll preview APIs)
+  // This calculates commissions based on sales and brackets without needing "Apply" step
   
-  // FIELD commissions from SaleLine
-  const [fieldRow] = await prisma.$queryRawUnsafe<any[]>(`
-    SELECT COALESCE(SUM("commissionEarned"), 0) AS total
-    FROM "SaleLine"
-    WHERE "date" >= $1 AND "date" < $2
-      AND "commissionEarned" IS NOT NULL
+  // Get default commission plans
+  const insidePlan = await prisma.commissionPlan.findFirst({
+    where: { role: "INSIDE", isDefault: true },
+  });
+  const fieldPlan = await prisma.commissionPlan.findFirst({
+    where: { role: "FIELD", isDefault: true },
+  });
+
+  // Parse brackets
+  function parseBrackets(json: any) {
+    try {
+      return typeof json === 'string' ? JSON.parse(json) : (json || []);
+    } catch { return []; }
+  }
+  const insideBrackets = parseBrackets(insidePlan?.bracketsJson);
+  const fieldBrackets = parseBrackets(fieldPlan?.bracketsJson);
+
+  function calcCommission(brackets: any[], amount: number) {
+    for (const b of brackets) {
+      if (amount >= (b.min || 0) && amount <= (b.max || Infinity)) {
+        return b.fixed || 0;
+      }
+    }
+    return 0;
+  }
+
+  // INSIDE: Calculate from closed shifts (same as payroll preview)
+  const insideShifts = await prisma.shift.findMany({
+    where: {
+      waiterType: "INSIDE",
+      closedAt: { not: null },
+      date: { gte: start, lt: end },
+    },
+    select: { employeeId: true, date: true, netSales: true },
+  });
+
+  // Group netSales per employee per day
+  const insideDaily = new Map<string, number>();
+  for (const s of insideShifts) {
+    if (!s.employeeId || !s.netSales) continue;
+    const day = String(s.date).slice(0, 10);
+    const key = `${s.employeeId}:${day}`;
+    insideDaily.set(key, (insideDaily.get(key) || 0) + Number(s.netSales));
+  }
+
+  let insideTotal = 0;
+  for (const [, dailySales] of insideDaily.entries()) {
+    insideTotal += calcCommission(insideBrackets, dailySales);
+  }
+
+  // FIELD: Calculate from FieldReturn (same as payroll preview)
+  const fieldRows = await prisma.$queryRawUnsafe<any[]>(`
+    SELECT fd."waiterId" AS "waiterId",
+           DATE(fd."date") AS "day",
+           COALESCE(SUM(fr."cashCollected"),0) AS "cash"
+    FROM "FieldReturn" fr
+    JOIN "FieldDispatch" fd ON fd.id = fr."dispatchId"
+    WHERE fd."date" >= $1 AND fd."date" < $2
+    GROUP BY fd."waiterId", DATE(fd."date")
   `, start, end);
 
-  // INSIDE commissions from ShiftCashup (where they're stored after applying)
-  const [insideRow] = await prisma.$queryRawUnsafe<any[]>(`
-    SELECT COALESCE(SUM(
-      (sc."snapshot"->>'commission')::numeric
-    ), 0) AS total
-    FROM "ShiftCashup" sc
-    JOIN "Shift" s ON s.id = sc."shiftId"
-    WHERE s."waiterType" = 'INSIDE'
-      AND s."date" >= $1 AND s."date" < $2
-      AND sc."snapshot" IS NOT NULL
-      AND (sc."snapshot"->>'commission') IS NOT NULL
-  `, start, end);
+  let fieldTotal = 0;
+  const fieldDaily = new Map<string, number>();
+  for (const r of fieldRows) {
+    const key = `${r.waiterId}:${String(r.day).slice(0, 10)}`;
+    fieldDaily.set(key, (fieldDaily.get(key) || 0) + Number(r.cash));
+  }
+  for (const [, dailyCash] of fieldDaily.entries()) {
+    fieldTotal += calcCommission(fieldBrackets, dailyCash);
+  }
 
-  return Number(fieldRow?.total ?? 0) + Number(insideRow?.total ?? 0);
+  return insideTotal + fieldTotal;
 }
 
 const monthlyCommissions = month
