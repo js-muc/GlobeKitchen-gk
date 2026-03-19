@@ -683,6 +683,37 @@ function AdminMain({
     }
   }
 
+  // Close manual shift - uses same API as POS daily-sales page
+  async function closeManualShift() {
+    if (!manualShiftId) {
+      setManualMsg("No shift to close");
+      return;
+    }
+
+    if (!confirm("Are you sure you want to close this shift? This will finalize the sales for the day.")) {
+      return;
+    }
+
+    setManualLoading(true);
+    setManualMsg(null);
+
+    try {
+      // Use the same API endpoint as POS daily-sales page: POST /daily-sales/shifts/:id/close
+      await api.post(`/daily-sales/shifts/${manualShiftId}/close`, {
+        note: "Closed from Admin Manual Entry",
+      });
+
+      setManualMsg("Shift closed successfully");
+      setManualShiftId(null);
+      setTick((t) => t + 1);
+      void loadTop();
+    } catch (e: any) {
+      setManualMsg(e?.message || "Failed to close shift");
+    } finally {
+      setManualLoading(false);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-slate-100 p-4 sm:p-6 space-y-6">
       <AdminNav />
@@ -894,10 +925,24 @@ function AdminMain({
             </button>
           </div>
 
-          {/* Add line */}
-          <div className="flex gap-2 flex-wrap">
+          {/* Add line - Search by price to filter items */}
+          <div className="flex gap-2 flex-wrap items-center">
+            {/* Step 1: Enter price to filter items */}
+            <input
+              type="number"
+              placeholder="Enter price to filter..."
+              className="border px-2 py-1 rounded text-sm w-32"
+              value={manualPrice || ""}
+              onChange={(e) => {
+                const priceVal = Number(e.target.value) || 0;
+                setManualPrice(priceVal);
+              }}
+              onWheel={(e) => e.currentTarget.blur()}
+            />
+
+            {/* Step 2: Select from filtered items (by price if entered, otherwise all) */}
             <select
-              className="border px-2 py-1 rounded text-sm"
+              className="border px-2 py-1 rounded text-sm w-56"
               value={selectedItem?.id ?? ""}
               onChange={(e) => {
                 const id = Number(e.target.value);
@@ -914,34 +959,60 @@ function AdminMain({
                 }
               }}
             >
-              <option value="">Select Item</option>
-              {items.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.name}
-                </option>
-              ))}
+              <option value="">
+                {manualPrice > 0 ? `Items at KES ${manualPrice}` : "Select item"}
+              </option>
+              {items
+                .filter((i) => {
+                  const itemPrice = Number(i.priceSell ?? i.price ?? i.sellingPrice ?? 0);
+                  // Show all items if no price entered, otherwise filter by exact price match
+                  return manualPrice <= 0 || itemPrice === manualPrice;
+                })
+                .map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.name} - KES {Number(i.priceSell ?? i.price ?? i.sellingPrice ?? 0)}
+                  </option>
+                ))}
             </select>
 
             <input
               type="number"
               placeholder="Qty"
+              min="1"
               value={manualQty}
               onChange={(e) => setManualQty(Number(e.target.value))}
-              className="border px-2 py-1 rounded text-sm w-20"
+              onWheel={(e) => e.currentTarget.blur()}
+              className="border px-2 py-1 rounded text-sm w-16"
             />
 
             <input
               type="number"
+              placeholder="Price"
               value={manualPrice}
-              readOnly
-              className="border px-2 py-1 rounded text-sm w-24 bg-slate-100"
+              onChange={(e) => setManualPrice(Number(e.target.value))}
+              onWheel={(e) => e.currentTarget.blur()}
+              className="border px-2 py-1 rounded text-sm w-20"
             />
+
+            {/* Show calculated total */}
+            <div className="text-sm font-semibold text-slate-700 bg-slate-100 px-2 py-1 rounded">
+              Total: KES {(manualPrice * manualQty).toLocaleString()}
+            </div>
 
             <button
               onClick={addManualLine}
-              className="bg-blue-600 text-white px-3 py-1 rounded text-sm"
+              disabled={!selectedItem || manualQty <= 0}
+              className="bg-blue-600 text-white px-3 py-1 rounded text-sm disabled:opacity-50"
             >
               Add Item
+            </button>
+
+            <button
+              onClick={closeManualShift}
+              disabled={!manualShiftId || manualLoading}
+              className="bg-purple-600 text-white px-3 py-1 rounded text-sm disabled:opacity-50"
+            >
+              Close Shift
             </button>
           </div>
 

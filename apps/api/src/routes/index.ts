@@ -45,6 +45,9 @@ import commissionPlans from "./commissionPlans.js";
 // Order receipt print
 import ordersPrintRouter from "./orders.print.js";
 
+// Manual sales entry (for backdating when power is lost)
+import manualSales from "./manualSales.js";
+
 import { requireAdmin, adminForMutations } from "../middlewares/auth.js";
 
 const r = Router({ mergeParams: true });
@@ -90,6 +93,7 @@ const MOUNTS: string[] = [
   "/field-commission/monthly",
   "/commission",
   "/orders",
+  "/manual-sales",
 
   // ⭐ Added for SSE /health visibility
   "/realtime/stream",
@@ -157,5 +161,9 @@ r.use("/commission", commissionPlans);
 
 /* ===== Order receipt print ===== */
 r.use("/orders", ordersPrintRouter);
+
+/* ===== Manual sales entry (admin only) ===== */
+r.use("/manual-sales", requireAdmin, manualSales);
+
 
 export default r;

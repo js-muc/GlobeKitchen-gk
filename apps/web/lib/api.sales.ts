@@ -770,3 +770,163 @@ export async function openShift(args: {
 //}) {
   //return openShift({ ...args, forceNew: true } as any);
 //}
+
+/* =========================================
+   Manual Sales API (for backdating sales)
+   ========================================= */
+
+export type ManualSaleLine = {
+  id: number;
+  shiftId: number;
+  itemId: number;
+  qty: number;
+  unit: string;
+  unitPrice: number;
+  total: number;
+  date: string;
+  status: "ACTIVE" | "CANCELLED";
+  note?: string;
+};
+
+export type ManualSaleItem = {
+  itemId: number;
+  qty: number;
+  unitPrice: number;
+  unit?: string;
+  note?: string;
+};
+
+export type ManualSaleInput = {
+  employeeId: number;
+  date: string; // YYYY-MM-DD
+  itemId: number;
+  qty: number;
+  unitPrice: number;
+  unit?: string;
+  note?: string;
+  shiftId?: number;
+};
+
+export type BulkManualSaleInput = {
+  employeeId: number;
+  date: string; // YYYY-MM-DD
+  waiterType?: "INSIDE" | "FIELD";
+  items: ManualSaleItem[];
+};
+
+/**
+ * Create a manual sale line (for backdating)
+ * POST /api/manual-sales
+ */
+export async function createManualSale(input: ManualSaleInput): Promise<{
+  ok: boolean;
+  line: any;
+  shift?: any;
+}> {
+  return http<any>("/manual-sales", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/**
+ * Create bulk manual sales (multiple items at once)
+ * POST /api/manual-sales/bulk
+ */
+export async function createBulkManualSales(input: BulkManualSaleInput): Promise<{
+  ok: boolean;
+  lines: any[];
+  shift?: any;
+  count: number;
+}> {
+  return http<any>("/manual-sales/bulk", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/**
+ * Update a manual sale line
+ * PUT /api/manual-sales/:id
+ */
+export async function updateManualSale(
+  lineId: number,
+  input: Partial<ManualSaleItem>
+): Promise<{
+  ok: boolean;
+  line: any;
+  shift?: any;
+}> {
+  return http<any>(`/manual-sales/${encodeURIComponent(lineId)}`, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+/**
+ * Cancel/delete a manual sale line (soft delete)
+ * DELETE /api/manual-sales/:id
+ */
+export async function deleteManualSale(lineId: number): Promise<{
+  ok: boolean;
+  line: any;
+  shift?: any;
+}> {
+  return http<any>(`/manual-sales/${encodeURIComponent(lineId)}`, {
+    method: "DELETE",
+  });
+}
+
+/**
+ * List manual sale lines with filters
+ * GET /api/manual-sales?dateFrom=&dateTo=&employeeId=&shiftId=&page=&limit=
+ */
+export async function listManualSales(filters?: {
+  dateFrom?: string;
+  dateTo?: string;
+  employeeId?: number;
+  shiftId?: number;
+  page?: number;
+  limit?: number;
+}): Promise<{
+  ok: boolean;
+  data: any[];
+  meta: { total: number; page: number; limit: number; pages: number };
+}> {
+  const params = new URLSearchParams();
+  if (filters?.dateFrom) params.set("dateFrom", filters.dateFrom);
+  if (filters?.dateTo) params.set("dateTo", filters.dateTo);
+  if (filters?.employeeId) params.set("employeeId", String(filters.employeeId));
+  if (filters?.shiftId) params.set("shiftId", String(filters.shiftId));
+  if (filters?.page) params.set("page", String(filters.page));
+  if (filters?.limit) params.set("limit", String(filters.limit));
+
+  const query = params.toString();
+  return http<any>(`/manual-sales${query ? `?${query}` : ""}`);
+}
+
+/**
+ * List shifts for manual sales
+ * GET /api/manual-sales/shifts?dateFrom=&dateTo=&employeeId=&page=&limit=
+ */
+export async function listManualSalesShifts(filters?: {
+  dateFrom?: string;
+  dateTo?: string;
+  employeeId?: number;
+  page?: number;
+  limit?: number;
+}): Promise<{
+  ok: boolean;
+  data: any[];
+  meta: { total: number; page: number; limit: number; pages: number };
+}> {
+  const params = new URLSearchParams();
+  if (filters?.dateFrom) params.set("dateFrom", filters.dateFrom);
+  if (filters?.dateTo) params.set("dateTo", filters.dateTo);
+  if (filters?.employeeId) params.set("employeeId", String(filters.employeeId));
+  if (filters?.page) params.set("page", String(filters.page));
+  if (filters?.limit) params.set("limit", String(filters.limit));
+
+  const query = params.toString();
+  return http<any>(`/manual-sales/shifts${query ? `?${query}` : ""}`);
+}
