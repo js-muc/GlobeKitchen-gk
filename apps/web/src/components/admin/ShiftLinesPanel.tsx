@@ -93,7 +93,7 @@ export default function ShiftLinesPanel({
               {(lines ?? []).map((l: any) => (
                 <tr key={l.id} className="border-t even:bg-slate-50/40">
                   <td className="px-3 py-2 text-slate-700">{l.id}</td>
-                  <td className="px-3 py-2">{String(l.itemId)}</td>
+                  <td className="px-3 py-2">{l.item?.name ?? String(l.itemId)}</td>
                   <td className="px-3 py-2 tabular-nums">{l.qty}</td>
                   <td className="px-3 py-2">{l.unit ?? ''}</td>
                   <td className="px-3 py-2 tabular-nums">{typeof l.unitPrice === 'number' ? l.unitPrice.toFixed(2) : l.unitPrice}</td>

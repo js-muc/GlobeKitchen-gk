@@ -508,6 +508,28 @@ const [fieldMonthlyErr, setFieldMonthlyErr] = useState<string | null>(null);
     }
   }, [api]);
 
+  // Listen for commission changes (e.g., from daily sales adjustments in admin page)
+  useEffect(() => {
+    function onCommissionChanged() {
+      void refreshTodayTotals();
+      void loadInsidePreview();
+      void loadFieldPreview();
+    }
+    window.addEventListener('commission:changed', onCommissionChanged);
+    return () => window.removeEventListener('commission:changed', onCommissionChanged);
+  }, [refreshTodayTotals]);
+
+  // Listen for daily sales changes (e.g., after adjustment saves)
+  useEffect(() => {
+    function onDailySalesChanged() {
+      void refreshTodayTotals();
+      void loadInsidePreview();
+      void loadFieldPreview();
+    }
+    window.addEventListener('daily-sales:changed', onDailySalesChanged);
+    return () => window.removeEventListener('daily-sales:changed', onDailySalesChanged);
+  }, [refreshTodayTotals]);
+
 
   async function loadInsideMonthlyPreview() {
   setInsideMonthlyBusy(true);

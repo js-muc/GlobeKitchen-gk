@@ -230,6 +230,9 @@ export default function ManualSalesPage() {
       setSuccess(`Successfully added ${items.length} sale(s)`);
       setSaleItems([]);
       loadData();
+      // Notify other pages (admin dashboard, payroll) to refresh
+      window.dispatchEvent(new Event('commission:changed'));
+      window.dispatchEvent(new Event('daily-sales:changed'));
     } catch (err: any) {
       console.error("submit error:", err);
       setError(err.message || "Failed to create manual sales");
@@ -252,6 +255,9 @@ export default function ManualSalesPage() {
       await closeShift(shiftId);
       setSuccess("Shift closed successfully");
       loadData();
+      // Notify other pages (admin dashboard, payroll) to refresh
+      window.dispatchEvent(new Event('commission:changed'));
+      window.dispatchEvent(new Event('daily-sales:changed'));
     } catch (err: any) {
       console.error("close shift error:", err);
       setError(err.message || "Failed to close shift");
@@ -293,6 +299,9 @@ export default function ManualSalesPage() {
       setSuccess("Sale updated successfully");
       setEditingLineId(null);
       loadData();
+      // Notify other pages (admin dashboard, payroll) to refresh
+      window.dispatchEvent(new Event('commission:changed'));
+      window.dispatchEvent(new Event('daily-sales:changed'));
     } catch (err: any) {
       console.error("update error:", err);
       setError(err.message || "Failed to update sale");
@@ -312,6 +321,9 @@ export default function ManualSalesPage() {
       await deleteManualSale(lineId);
       setSuccess("Sale cancelled successfully");
       loadData();
+      // Notify other pages (admin dashboard, payroll) to refresh
+      window.dispatchEvent(new Event('commission:changed'));
+      window.dispatchEvent(new Event('daily-sales:changed'));
     } catch (err: any) {
       console.error("delete error:", err);
       setError(err.message || "Failed to cancel sale");

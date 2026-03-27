@@ -1,8 +1,12 @@
-﻿// apps/api/src/routes/reports.ts
+// apps/api/src/routes/reports.ts
 import { Router } from "express";
-import { PrismaClient } from "@prisma/client";
+import { prisma } from "../lib/prisma.js";
+import { getFinalSales, getDailySalesAdjustments } from "../lib/sales.js";
+import { parseBracketsJson, matchBracket, getDefaultPlan } from "../lib/commission.js";
 
-const prisma = new PrismaClient();
+const $ = prisma as any;  // Delegate for dynamic model access
+const dailyAdj = $.dailySalesAdjustment as any;  // DailySalesAdjustment
+
 const r = Router();
 
 /* ----------------------- Helpers ----------------------- */
@@ -121,6 +125,8 @@ function getCommissionFromSnapshot(snapshot: any): number {
   }
 }
 
+/* ----------------------- Daily Sales Adjustments Helper (true final model) - imported from shared lib ----------------------- */
+
 /* ----------------------- /reports/overview ----------------------- */
 /**
  * GET /api/reports/overview
@@ -205,26 +211,18 @@ const yearEnd   = new Date(Date.UTC(year + 1, 0, 1));
 
 
 async function salesBetween(start: Date, end: Date) {
-  // INSIDE — closed shifts only
-  const [inside] = await prisma.$queryRawUnsafe<any[]>(`
-    SELECT COALESCE(SUM("netSales"), 0) AS total
-    FROM "Shift"
-    WHERE "waiterType" = 'INSIDE'
-      AND "closedAt" IS NOT NULL
-      AND "date" >= $1
-      AND "date" <  $2
-  `, start, end);
+  const employees = await prisma.employee.findMany({
+    select: { id: true }
+  });
 
-  // FIELD — actual cash collected (using dispatch date for business day)
-  const [field] = await prisma.$queryRawUnsafe<any[]>(`
-    SELECT COALESCE(SUM(fr."cashCollected"), 0) AS total
-    FROM "FieldReturn" fr
-    JOIN "FieldDispatch" fd ON fd.id = fr."dispatchId"
-    WHERE fd."date" >= $1
-      AND fd."date" <  $2
-  `, start, end);
+  let total = 0;
 
-  return Number(inside?.total ?? 0) + Number(field?.total ?? 0);
+  for (const emp of employees) {
+    const val = await getFinalSales(emp.id, start, end);
+    total += val;
+  }
+
+  return total;
 }
 
 
@@ -239,30 +237,12 @@ async function commissionsBetween(start: Date, end: Date) {
   // This calculates commissions based on sales and brackets without needing "Apply" step
   
   // Get default commission plans
-  const insidePlan = await prisma.commissionPlan.findFirst({
-    where: { role: "INSIDE", isDefault: true },
-  });
-  const fieldPlan = await prisma.commissionPlan.findFirst({
-    where: { role: "FIELD", isDefault: true },
-  });
+  const insidePlan = await getDefaultPlan("INSIDE");
+  const fieldPlan = await getDefaultPlan("FIELD");
 
-  // Parse brackets
-  function parseBrackets(json: any) {
-    try {
-      return typeof json === 'string' ? JSON.parse(json) : (json || []);
-    } catch { return []; }
-  }
-  const insideBrackets = parseBrackets(insidePlan?.bracketsJson);
-  const fieldBrackets = parseBrackets(fieldPlan?.bracketsJson);
-
-  function calcCommission(brackets: any[], amount: number) {
-    for (const b of brackets) {
-      if (amount >= (b.min || 0) && amount <= (b.max || Infinity)) {
-        return b.fixed || 0;
-      }
-    }
-    return 0;
-  }
+  // Parse brackets using shared utility
+  const insideBrackets = parseBracketsJson(insidePlan?.bracketsJson);
+  const fieldBrackets = parseBracketsJson(fieldPlan?.bracketsJson);
 
   // INSIDE: Calculate from closed shifts (same as payroll preview)
   const insideShifts = await prisma.shift.findMany({
@@ -277,15 +257,16 @@ async function commissionsBetween(start: Date, end: Date) {
   // Group netSales per employee per day
   const insideDaily = new Map<string, number>();
   for (const s of insideShifts) {
-    if (!s.employeeId || !s.netSales) continue;
+    if (!s.employeeId || !Number(s.netSales)) continue;
     const day = String(s.date).slice(0, 10);
     const key = `${s.employeeId}:${day}`;
-    insideDaily.set(key, (insideDaily.get(key) || 0) + Number(s.netSales));
+    insideDaily.set(key, (insideDaily.get(key) || 0) + Number(Number(s.netSales)));
   }
 
   let insideTotal = 0;
   for (const [, dailySales] of insideDaily.entries()) {
-    insideTotal += calcCommission(insideBrackets, dailySales);
+    const bracket = matchBracket(insideBrackets, dailySales);
+    insideTotal += bracket ? bracket.fixed : 0;
   }
 
   // FIELD: Calculate from FieldReturn (same as payroll preview)
@@ -306,7 +287,8 @@ async function commissionsBetween(start: Date, end: Date) {
     fieldDaily.set(key, (fieldDaily.get(key) || 0) + Number(r.cash));
   }
   for (const [, dailyCash] of fieldDaily.entries()) {
-    fieldTotal += calcCommission(fieldBrackets, dailyCash);
+    const bracket = matchBracket(fieldBrackets, dailyCash);
+    fieldTotal += bracket ? bracket.fixed : 0;
   }
 
   return insideTotal + fieldTotal;
@@ -426,7 +408,7 @@ r.get("/stock", async (req, res) => {
         LEFT JOIN fr ON fr."itemId" = mi.id
         ORDER BY mi.name ASC;
       `;
-      return res.json(rows.map(r => ({ ...r, stockOnHand: Number(r.stockOnHand ?? 0) })));
+      return res.json(rows.map((r: { itemId: number; name: string; stockOnHand: number | null }) => ({ ...r, stockOnHand: Number(r.stockOnHand ?? 0) })));
     }
 
     // Paginated list
@@ -468,7 +450,7 @@ r.get("/stock", async (req, res) => {
       prisma.menuItem.count(),
     ]);
 
-    const normalized = rows.map(r => ({ ...r, stockOnHand: Number(r.stockOnHand ?? 0) }));
+    const normalized = rows.map((r: { itemId: number; name: string; stockOnHand: number | null }) => ({ ...r, stockOnHand: Number(r.stockOnHand ?? 0) }));
     return res.json({
       data: normalized,
       meta: pageMeta(total, page, limit),
@@ -635,27 +617,50 @@ const shiftRows = await prisma.shift.findMany({
     const fieldMap = new Map<number, number>();
     (fieldRows || []).forEach((r: any) => { fieldMap.set(Number(r.waiterId), Number(r.cashCollected || 0)); });
 
+    // Fetch daily sales adjustments for this date range
+    const adjustments = await getDailySalesAdjustments(startLocal, endLocal);
+
     // prepare per-employee response
-    const rows = employees.map(e => {
+    const rows = employees.map((e: any) => {
       // find inside shift (if any)
-      const insideShifts = shiftRows.filter(s => s.employeeId === e.id && s.waiterType === 'INSIDE');
-      const insideSales = insideShifts.reduce(
-        (sum, s) => sum + Number(s.netSales || 0),
-        0
-      );
+      const insideShifts = shiftRows.filter((s: any) => s.employeeId === e.id && s.waiterType === 'INSIDE');
+      
+        let insideSales = insideShifts.reduce(
+          (sum: number, s: any) => sum + Number(s.netSales || 0),
+          0
+       ); 
+        
+      
+      // Apply true final adjustment: current + (target - original)
+      // This ensures new sales are added on top of edited value
+      const empAdj = adjustments.get(e.id);
+      const insideAdjKey = `INSIDE:${dateParam}`;
+      const insideAdj = empAdj?.get(insideAdjKey);
+      if (insideAdj) {
+        const offset = insideAdj.target - insideAdj.original;
+        insideSales = insideSales + offset;
+      }
+
       const insideCommission = insideShifts.reduce(
-        (sum, s) => sum + getCommissionFromSnapshot(s?.cashup?.snapshot),
+        (sum: number, s: any) => sum + getCommissionFromSnapshot(s?.cashup?.snapshot),
         0
       );
 
       // find field shift (if any) to get field commission snapshot
-      const fieldShifts = shiftRows.filter(s => s.employeeId === e.id && s.waiterType === 'FIELD');
+      const fieldShifts = shiftRows.filter((s: any) => s.employeeId === e.id && s.waiterType === 'FIELD');
 
       const fieldCommission = fieldShifts.reduce(
-        (sum, s) => sum + getCommissionFromSnapshot(s?.cashup?.snapshot),
+        (sum: number, s: any) => sum + getCommissionFromSnapshot(s?.cashup?.snapshot),
         0
       );
-      const fieldCash = fieldMap.get(e.id) ?? 0;
+      let fieldCash = fieldMap.get(e.id) ?? 0;
+      // Apply true final adjustment for FIELD: current + (target - original)
+      const fieldAdjKey = `FIELD:${dateParam}`;
+      const fieldAdj = empAdj?.get(fieldAdjKey);
+      if (fieldAdj) {
+        const fieldOffset = fieldAdj.target - fieldAdj.original;
+        fieldCash = fieldCash + fieldOffset;
+      }
 
       const shiftSnapshot = insideShifts.length > 0
         ? insideShifts[insideShifts.length - 1]?.cashup?.snapshot
@@ -696,48 +701,41 @@ r.get("/daily-summary", async (req, res) => {
       return res.status(400).json({ error: "invalid_date_format" });
     }
 
-    // Nairobi day boundaries
     const start = new Date(Date.parse(`${dateParam}T00:00:00+03:00`));
     const end = new Date(Date.parse(`${dateParam}T23:59:59.999+03:00`));
 
-    // INSIDE (closed shifts only)
-    const insideRows = await prisma.$queryRawUnsafe<any[]>(`
-      SELECT s."employeeId",
-             e.name,
-             SUM(s."netSales") AS "total"
-      FROM "Shift" s
-      JOIN "Employee" e ON e.id = s."employeeId"
-      WHERE s."waiterType" = 'INSIDE'
-        AND s."closedAt" IS NOT NULL
-        AND s."date" >= $1
-        AND s."date" <= $2
-      GROUP BY s."employeeId", e.name
-      ORDER BY "total" DESC
-    `, start, end);
+    const employees = await prisma.employee.findMany({
+      select: { id: true, name: true, type: true }
+    });
 
-    // FIELD (cash collected)
-    const fieldRows = await prisma.$queryRawUnsafe<any[]>(`
-      SELECT e.id AS "employeeId",
-             e.name,
-             COALESCE(SUM(fr."cashCollected"),0) AS "total"
-      FROM "FieldReturn" fr
-      JOIN "FieldDispatch" fd ON fd.id = fr."dispatchId"
-      JOIN "Employee" e ON e.id = fd."waiterId"
-      WHERE fd."date" >= $1
-       AND fd."date" <= $2
-      GROUP BY e.id, e.name
-      ORDER BY "total" DESC
-    `, start, end);
+    const inside: any[] = [];
+    const field: any[] = [];
+    let insideTotal = 0;
+    let fieldTotal = 0;
 
-    const insideTotal = insideRows.reduce(
-      (acc, r) => acc + Number(r.total || 0),
-      0
-    );
+    for (const emp of employees) {
+      // Calculate INSIDE and FIELD separately using getFinalSales
+      const total = await getFinalSales(emp.id, start, end);
 
-    const fieldTotal = fieldRows.reduce(
-      (acc, r) => acc + Number(r.total || 0),
-      0
-    );
+      if (total === 0) continue;
+
+      // Classify by employee type (INSIDE employees have inside sales, FIELD have field sales)
+      if (emp.type === 'INSIDE') {
+        inside.push({
+          employeeId: emp.id,
+          name: emp.name,
+          netSales: total,
+        });
+        insideTotal += total;
+      } else if (emp.type === 'FIELD') {
+        field.push({
+          employeeId: emp.id,
+          name: emp.name,
+          cashCollected: total,
+        });
+        fieldTotal += total;
+      }
+    }
 
     return res.json({
       date: dateParam,
@@ -746,16 +744,8 @@ r.get("/daily-summary", async (req, res) => {
         fieldSales: fieldTotal,
         totalSales: insideTotal + fieldTotal,
       },
-      inside: insideRows.map(r => ({
-        employeeId: r.employeeId,
-        name: r.name,
-        netSales: Number(r.total || 0),
-      })),
-      field: fieldRows.map(r => ({
-        employeeId: r.employeeId,
-        name: r.name,
-        cashCollected: Number(r.total || 0),
-      })),
+      inside,
+      field,
     });
 
   } catch (e: any) {
@@ -787,27 +777,52 @@ r.get("/daily-history", async (req, res) => {
     const start = new Date(Date.parse(`${from}T00:00:00+03:00`));
     const end = new Date(Date.parse(`${to}T23:59:59.999+03:00`));
 
-    // INSIDE totals (closed shifts only)
+    const employees = await prisma.employee.findMany({
+  select: { id: true, name: true }
+});
+
+const inside: any[] = [];
+const field: any[] = [];
+
+let insideTotal = 0;
+let fieldTotal = 0;
+
+for (const emp of employees) {
+  const total = await getFinalSales(emp.id, start, end);
+
+  if (total === 0) continue;
+
+  // you can classify later if needed, for now treat as combined
+  inside.push({
+    employeeId: emp.id,
+    name: emp.name,
+    netSales: total,
+  });
+
+  insideTotal += total;
+}
+
+    // Query daily inside sales grouped by day
     const insideRows = await prisma.$queryRawUnsafe<any[]>(`
-      SELECT DATE("date") AS "day",
-             COALESCE(SUM("netSales"),0) AS "insideTotal"
-      FROM "Shift"
-      WHERE "waiterType" = 'INSIDE'
-        AND "closedAt" IS NOT NULL
-        AND "date" >= $1
-        AND "date" <= $2
-      GROUP BY DATE("date")
+      SELECT DATE(s.date) AS day,
+             COALESCE(SUM(s."netSales"), 0) AS insideTotal
+      FROM "Shift" s
+      WHERE s."waiterType" = 'INSIDE'
+        AND s."closedAt" IS NOT NULL
+        AND s.date >= $1 AND s.date < $2
+      GROUP BY DATE(s.date)
+      ORDER BY day
     `, start, end);
 
-    // FIELD totals (cash collected)
+    // Query daily field sales grouped by day
     const fieldRows = await prisma.$queryRawUnsafe<any[]>(`
-      SELECT DATE(fd."date") AS "day",
-             COALESCE(SUM(fr."cashCollected"),0) AS "fieldTotal"
-      FROM "FieldReturn" fr
-      JOIN "FieldDispatch" fd ON fd.id = fr."dispatchId"
-      WHERE fd."date" >= $1
-        AND fd."date" <= $2
+      SELECT DATE(fd."date") AS day,
+             COALESCE(SUM(fr."cashCollected"), 0) AS fieldTotal
+      FROM "FieldDispatch" fd
+      LEFT JOIN "FieldReturn" fr ON fr."dispatchId" = fd.id
+      WHERE fd."date" >= $1 AND fd."date" < $2
       GROUP BY DATE(fd."date")
+      ORDER BY day
     `, start, end);
 
     // Merge results safely

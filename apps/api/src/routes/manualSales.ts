@@ -342,8 +342,8 @@ r.put(
       }
 
       // Calculate new total if qty or unitPrice changed
-      const newQty = qty ?? existingLine.qty;
-      const newUnitPrice = unitPrice ?? existingLine.unitPrice;
+      const newQty = Number(qty ?? existingLine.qty);
+      const newUnitPrice = Number(unitPrice ?? existingLine.unitPrice);
       const newTotal = Number((newQty * newUnitPrice).toFixed(2));
 
       // Build update data
@@ -530,8 +530,11 @@ r.get(
       const limitNum = Math.min(100, Math.max(1, Number(limit) || 50));
       const skip = (pageNum - 1) * limitNum;
 
+      const $ = prisma as any;
+      const shift = $.shift;
+
       const [shifts, total] = await Promise.all([
-        prisma.shift.findMany({
+        shift.findMany({
           where,
           include: {
             employee: { select: { id: true, name: true } },

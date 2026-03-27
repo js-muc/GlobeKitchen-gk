@@ -48,6 +48,9 @@ import ordersPrintRouter from "./orders.print.js";
 // Manual sales entry (for backdating when power is lost)
 import manualSales from "./manualSales.js";
 
+// Daily sales adjustments (for correcting accidental wrong figures)
+import dailySalesAdjustment from "./dailySalesAdjustment.js";
+
 import { requireAdmin, adminForMutations } from "../middlewares/auth.js";
 
 const r = Router({ mergeParams: true });
@@ -165,5 +168,7 @@ r.use("/orders", ordersPrintRouter);
 /* ===== Manual sales entry (admin only) ===== */
 r.use("/manual-sales", requireAdmin, manualSales);
 
+/* ===== Daily sales adjustments (admin only) ===== */
+r.use("/daily-sales-adjustments", requireAdmin, dailySalesAdjustment);
 
 export default r;

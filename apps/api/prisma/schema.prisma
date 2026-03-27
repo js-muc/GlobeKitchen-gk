@@ -315,6 +315,35 @@ enum CommissionRole {
 }
 
 // ---------------------------------------------------------------------------
+// Daily Sales Adjustment - allows manual correction of daily sales
+// When admin edits sales, the original becomes null and void
+// New sales are added on top of the edited value
+// Formula: finalSales = currentSales + (target - originalSales)
+// - originalSales: what system calculated when adjustment was made (baseline)
+// - adjustedSales: the target value admin entered
+// - currentSales: what system currently has (may include new sales since adjustment)
+// - finalSales: currentSales + (adjustedSales - originalSales)
+// Example: original=10000, admin edits to 15000 (offset=+5000)
+// - Next day: current=12000 (original 10000 + new sales 2000)
+// - Final: 12000 + 5000 = 17000 (new sales added on top of edited value!)
+// ---------------------------------------------------------------------------
+model DailySalesAdjustment {
+  id              Int           @id @default(autoincrement())
+  employeeId      Int
+  date            DateTime      // The date of the sales being adjusted
+  employeeType    EmployeeType  // INSIDE or FIELD - to know which source to adjust
+  originalSales   Decimal       @db.Decimal(12, 2)  // Original calculated sales at time of adjustment (baseline)
+  adjustedSales   Decimal       @db.Decimal(12, 2)  // Target value admin entered
+  note            String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  createdByUserId Int?
+
+  @@unique([employeeId, date, employeeType], name: "unique_daily_adjustment")
+  @@index([employeeId, date])
+}
+
+// ---------------------------------------------------------------------------
 
 /// The underlying table does not contain a valid unique identifier and can therefore currently not be handled by Prisma Client.
 model StockMovement_backup {

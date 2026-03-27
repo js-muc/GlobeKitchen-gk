@@ -6,6 +6,8 @@ import { writeLimiter } from "../middlewares/rateLimit.js";
 import { zPayrollRunParams, zPayrollRerun } from "../schemas/payroll.js";
 import { getPageParams, pageMeta, moneyStr } from "./_payroll.util.js";
 import { broadcast } from "../lib/realtime.js";
+import { parseBracketsJson, matchBracket, getDefaultPlan, Bracket } from "../lib/commission.js";
+import { getDailySalesAdjustments } from "../lib/sales.js";
 
 const prisma = new PrismaClient();
 const r = Router();
@@ -18,8 +20,9 @@ const prun = $.payrollRun as any;                 // PayrollRun
 const pline = $.payrollLine as any;               // PayrollLine
 const sded  = $.salaryDeduction ?? $.deduction;   // unified or legacy table
 const emp   = $.employee as any;                  // Employee
+const dailyAdj = $.dailySalesAdjustment as any;  // DailySalesAdjustment
 
-if (!prun || !pline || !emp) {
+if (!prun || !pline || !emp || !dailyAdj) {
   throw new Error("Prisma delegates missing. Run `pnpm prisma generate` in apps/api on the host.");
 }
 
@@ -35,39 +38,105 @@ function dateOnlyToUtc(ymd: string): Date {
 }
 
 /* ============================================================================
-   Commission helpers (BRACKETS ONLY)
+   Commission helpers (BRACKETS ONLY) - imported from shared lib
 ============================================================================ */
-type Bracket = { min: number; max: number; fixed: number };
 
-function parseBracketsJson(raw: any): Bracket[] {
-  if (!raw) return [];
-  if (Array.isArray(raw)) {
-    return raw
-      .map((b) => ({
-        min: Number((b as any)?.min ?? NaN),
-        max: Number((b as any)?.max ?? NaN),
-        fixed: Number((b as any)?.fixed ?? NaN),
-      }))
-      .filter((b) => Number.isFinite(b.min) && Number.isFinite(b.max) && Number.isFinite(b.fixed))
-      .sort((a, b) => a.min - b.min);
+/* ============================================================================
+   Daily Sales Adjustments (true final model) - imported from shared lib
+   When admin edits sales, the edited value becomes the base.
+   Formula: finalSales = currentSales + (target - originalSales) = currentSales + offset
+   - originalSales: what system calculated when adjustment was made
+   - adjustedSales: the target value admin entered
+   - currentSales: what system currently has (original + new sales since adjustment)
+   - finalSales: currentSales + (adjustedSales - originalSales)
+   Example: original=10000, admin edits to 15000, offset=+5000
+   - Next day: current=12000 (original + new sales)
+   - Final: 12000 + 5000 = 17000 (correct!)
+ ============================================================================ */
+
+/**
+ * Apply adjustments to a raw sales/cash map using true final model.
+ * final = current + (target - original)
+ * This ensures new sales are added on top of edited value.
+ * 
+ * @param rawMap - Map of employeeId -> date -> sales/cash value (current calculated)
+ * @param adjustments - Map of adjustments from getDailySalesAdjustments ({ target, original })
+ * @param employeeType - 'INSIDE' or 'FIELD' to match adjustment keys
+ * @returns New map with adjustments applied (current + offset)
+ */
+function applyAdjustmentsToMap(
+  rawMap: Map<number, Map<string, number>>,
+  adjustments: Map<number, Map<string, { target: number; original: number }>>,
+  employeeType: 'INSIDE' | 'FIELD'
+): Map<number, Map<string, number>> {
+  const adjusted = new Map<number, Map<string, number>>();
+  for (const [empId, dateMap] of rawMap.entries()) {
+    adjusted.set(empId, new Map());
+    const adjEmpMap = adjusted.get(empId)!;
+    for (const [dateKey, currentValue] of dateMap.entries()) {
+      const empAdjustments = adjustments.get(empId);
+      if (!empAdjustments) {
+        adjEmpMap.set(dateKey, currentValue);
+        continue;
+      }
+      const adj = empAdjustments.get(`${employeeType}:${dateKey}`);
+      if (!adj) {
+        adjEmpMap.set(dateKey, currentValue);
+        continue;
+      }
+      // Calculate true final: current + (target - original)
+      const offset = adj.target - adj.original;
+      const finalValue = currentValue + offset;
+      adjEmpMap.set(dateKey, finalValue);
+    }
   }
-  try {
-    return parseBracketsJson(JSON.parse(String(raw)));
-  } catch {
-    return [];
-  }
+  return adjusted;
 }
 
-async function getDefaultPlan(role: CommissionRole) {
-  return prisma.commissionPlan.findFirst({ where: { role, isDefault: true } });
+/** Fetch adjustments once and apply to both inside and field calculations */
+async function getDailySalesWithAdjustments(
+  start: Date,
+  end: Date,
+  fetchInside: (start: Date, end: Date) => Promise<Map<number, Map<string, number>>>,
+  fetchField: (start: Date, end: Date) => Promise<Map<number, Map<string, number>>>
+): Promise<[Map<number, Map<string, number>>, Map<number, Map<string, number>>]> {
+  // Fetch adjustments once
+  const adjustments = await getDailySalesAdjustments(start, end);
+
+  // Fetch raw data
+  const [insideRaw, fieldRaw] = await Promise.all([
+    fetchInside(start, end),
+    fetchField(start, end),
+  ]);
+
+  // Apply adjustments using the pure function
+  const adjustedInside = applyAdjustmentsToMap(insideRaw, adjustments, 'INSIDE');
+  const adjustedField = applyAdjustmentsToMap(fieldRaw, adjustments, 'FIELD');
+
+  return [adjustedInside, adjustedField];
 }
 
-/** Inclusive bracket match: min <= value <= max */
-function matchBracket(brackets: Bracket[], value: number): Bracket | null {
-  for (const b of brackets) {
-    if (value >= b.min && value <= b.max) return b;
-  }
-  return null;
+/** Apply adjustment if exists, otherwise return original value.
+ * Uses true final model: final = currentSales + (target - originalSales)
+ * This ensures new sales are added on top of edited value.
+ * 
+ * @param currentValue - The current calculated sales from system
+ * @param targetValue - The target value admin entered
+ * @param originalValue - The original value when adjustment was made
+ */
+function applyTrueFinalAdjustment(
+  currentValue: number,
+  targetValue: number,
+  originalValue: number
+): number {
+  // If no adjustment exists, return current value
+  if (targetValue === undefined) return currentValue;
+  
+  // Calculate offset from original
+  const offset = targetValue - originalValue;
+  
+  // True final = current + offset
+  return currentValue + offset;
 }
 
 /* ============================================================================
@@ -92,7 +161,7 @@ async function getInsideDailyNet(start: Date, end: Date) {
   for (const r of shifts) {
     const id = Number(r.employeeId);
     const d = new Date(r.date);
-    const key = d.toISOString().slice(0, 10);
+    const key = d.toISOString().slice(0, 10); // UTC date for consistency
     const amt = Number(r.netSales ?? 0);
     if (!byEmpDay.has(id)) byEmpDay.set(id, new Map());
     const m = byEmpDay.get(id)!;
@@ -130,11 +199,14 @@ async function getInsideDailyNet(start: Date, end: Date) {
     m.set(key, (m.get(key) ?? 0) + net);
   }
 
+  // Note: Adjustments are applied by the caller (getDailySalesWithAdjustments)
+  // to avoid redundant DB queries
   return byEmpDay; // Map<empId, Map<dateISO, net>>
 }
 
 /** Field daily cash per waiter by joining FieldReturn→FieldDispatch(waiterId).
  *  Your DB has NO fr.date column → use createdAt only.
+ *  NOTE: Uses DailySalesAdjustment if present for the given employee/date.
  */
 async function getFieldDailyCash(start: Date, end: Date) {
   const rows = await prisma.$queryRawUnsafe<any[]>(
@@ -156,12 +228,15 @@ async function getFieldDailyCash(start: Date, end: Date) {
   const map = new Map<number, Map<string, number>>();
   for (const r of rows) {
     const id = Number(r.employeeId);
-    const key = String(r.d);
+    const key = new Date(r.d).toISOString().slice(0, 10); // UTC date for consistency
     const amt = Number(r.cash ?? 0);
     if (!map.has(id)) map.set(id, new Map());
     const inner = map.get(id)!;
     inner.set(key, (inner.get(key) ?? 0) + amt);
   }
+
+  // Note: Adjustments are applied by the caller (getDailySalesWithAdjustments)
+  // to avoid redundant DB queries
   return map; // Map<empId, Map<dateISO, cash>>
 }
 
@@ -358,11 +433,13 @@ if (rerun) {
       const insideBr = parseBracketsJson(insidePlan?.bracketsJson);
       const fieldBr  = parseBracketsJson(fieldPlan?.bracketsJson);
 
-      // Aggregate daily data
-      const [insideMap, fieldMap] = await Promise.all([
-        getInsideDailyNet(start, end),  // Map<empId, Map<dateISO, net>>
-        getFieldDailyCash(start, end),  // Map<empId, Map<dateISO, cash>>
-      ]);
+      // Aggregate daily data (with adjustments applied)
+      const [insideMap, fieldMap] = await getDailySalesWithAdjustments(
+        start,
+        end,
+        getInsideDailyNet,
+        getFieldDailyCash
+      );
 
       // Total deductions up to end
       const grouped = await (sded as any).groupBy({
@@ -524,11 +601,25 @@ r.get("/preview/inside-daily", async (req, res) => {
     const start = dateOnlyToUtc(ymd);
     const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
 
-    // Inside daily net is already "per employee, per day, ALL shifts"
+    // Inside daily net - fetch raw data and apply adjustments if present
     const insideMap = await getInsideDailyNet(start, end); // Map<empId, Map<dateISO, net>>
+    
+    // Apply adjustments for this specific employee/date
+    const adjustments = await getDailySalesAdjustments(start, end);
+    const empAdjustments = adjustments.get(employeeId);
+    const adjustmentKey = `INSIDE:${ymd}`;
+    const adjustment = empAdjustments?.get(adjustmentKey);
+    
     const perDayMap = insideMap.get(employeeId) ?? new Map<string, number>();
     const rawNet = perDayMap.get(ymd) ?? 0;
-    const dailyNet = Number(rawNet) || 0;
+    
+    // Calculate true final: rawNet + (target - original)
+    // This ensures new sales are added on top of edited value
+    let dailyNet = Number(rawNet);
+    if (adjustment) {
+      const offset = adjustment.target - adjustment.original;
+      dailyNet = dailyNet + offset;
+    }
 
     // Load INSIDE commission plan and brackets
     const plan = await getDefaultPlan(CommissionRole.INSIDE);
@@ -623,21 +714,29 @@ r.get("/preview/inside-monthly", async (req, res) => {
     const dailySales = new Map<string, number>();
 
     for (const s of shifts) {
-      if (!s.employeeId || !s.netSales) continue;
-      const day = s.date.toISOString().slice(0, 10); // YYYY-MM-DD
+      if (!s.employeeId || !Number(s.netSales)) continue;
+      const day = s.date.toISOString().slice(0, 10); // YYYY-MM-DD (UTC)
       const key = `${s.employeeId}:${day}`;
-      dailySales.set(key, (dailySales.get(key) ?? 0) + Number(s.netSales));
+      dailySales.set(key, (dailySales.get(key) ?? 0) + Number(Number(s.netSales)));
     }
+
+    // Fetch and apply adjustments for INSIDE employees
+    const adjustments = await getDailySalesAdjustments(periodStart, periodEnd);
 
     const commissionByEmployee = new Map<number, number>();
     const daysWorkedByEmployee = new Map<number, number>();
 
     // 2. Apply INSIDE commission brackets per day
     for (const [key, totalSales] of dailySales.entries()) {
-      const [employeeIdStr] = key.split(":");
+      const [employeeIdStr, day] = key.split(":");
       const employeeId = Number(employeeIdStr);
 
-      const commission = commissionFor(totalSales);
+      // Apply adjustment if exists
+      const empAdjustments = adjustments.get(employeeId);
+      const adjustmentKey = `INSIDE:${day}`;
+      const adjustedSales = empAdjustments?.get(adjustmentKey) ?? totalSales;
+
+      const commission = commissionFor(adjustedSales);
       if (commission <= 0) continue;
 
       commissionByEmployee.set(
@@ -709,15 +808,22 @@ r.get("/preview/field-monthly", async (req, res) => {
     const brackets = parseBracketsJson(plan.bracketsJson);
 
     // Aggregate FIELD daily cash (REUSED LOGIC)
-    const fieldMap = await getFieldDailyCash(start, end); 
+    const fieldMap = await getFieldDailyCash(start, end);
     // Map<empId, Map<dateISO, cash>>
+
+    // Fetch and apply adjustments for FIELD employees
+    const adjustments = await getDailySalesAdjustments(start, end);
 
     const commissionByEmployee = new Map<number, number>();
     const daysWorkedByEmployee = new Map<number, number>();
 
     for (const [employeeId, perDay] of fieldMap.entries()) {
-      for (const cash of perDay.values()) {
-        const b = matchBracket(brackets, Number(cash) || 0);
+      for (const [dateKey, cash] of perDay.entries()) {
+        // Apply adjustment if exists
+        const empAdjustments = adjustments.get(employeeId);
+        const adjustmentKey = `FIELD:${dateKey}`;
+        const adjustedCash = empAdjustments?.get(adjustmentKey) ?? cash;
+        const b = matchBracket(brackets, Number(adjustedCash) || 0);
         if (!b) continue;
 
         commissionByEmployee.set(

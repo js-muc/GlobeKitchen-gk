@@ -240,14 +240,155 @@ function AdminMain({
   const [employeeTotals, setEmployeeTotals] = useState<Record<number, number>>(
     {},
   );
-  
+
   // Employee view toggle state
-  const [employeeView, setEmployeeView] = useState<"all" | "inside" | "field">("all");
+  const [employeeView, setEmployeeView] = useState<"all" | "inside" | "field">(
+    "all",
+  );
+  const [showInside, setShowInside] = useState(true);
+  const [showField, setShowField] = useState(true);
+
   // ===== Daily Reporting State =====
   const [dailySummary, setDailySummary] = useState<any | null>(null);
   const [dailyHistory, setDailyHistory] = useState<any[]>([]);
   const [dailyLoading, setDailyLoading] = useState(false);
   const [employeeDaily, setEmployeeDaily] = useState<any[]>([]);
+
+  // ===== Daily Sales Adjustments State =====
+  const [adjustments, setAdjustments] = useState<Record<string, any>>({}); // key: "employeeId-type"
+  const [adjustmentLoading, setAdjustmentLoading] = useState(false);
+  const [adjustmentError, setAdjustmentError] = useState<string | null>(null);
+  const [editMode, setEditMode] = useState(false);
+  const [tempAdjustments, setTempAdjustments] = useState<
+    Record<string, number>
+  >({}); // temporary values during editing
+  const [pendingDelete, setPendingDelete] = useState<{
+    employeeId: number;
+    employeeType: string;
+  } | null>(null); // confirmation state
+  const [savingAdjustment, setSavingAdjustment] = useState<{
+    employeeId: number;
+    employeeType: string;
+  } | null>(null); // Track which adjustment is being saved
+  const [deletingAdjustment, setDeletingAdjustment] = useState<{
+    employeeId: number;
+    employeeType: string;
+  } | null>(null); // Track which adjustment is being deleted
+
+  // Load daily sales adjustments
+  const loadAdjustments = useCallback(async () => {
+    setAdjustmentError(null);
+    try {
+      const dateParam = selectedDate;
+      // Request with pagination (limit 100 should be enough for a single day)
+      const res = await api.get<any>(
+        `/daily-sales-adjustments?dateFrom=${dateParam}&dateTo=${dateParam}&limit=100`,
+      );
+      if (res?.adjustments) {
+        const adjMap: Record<string, any> = {};
+        for (const adj of res.adjustments) {
+          const key = `${adj.employeeId}-${adj.employeeType}`;
+          adjMap[key] = adj;
+        }
+        setAdjustments(adjMap);
+        // Initialize temp adjustments with target final value (original + offset)
+        // This allows admin to edit the target, not the offset
+        const temp: Record<string, number> = {};
+        for (const adj of res.adjustments) {
+          const key = `${adj.employeeId}-${adj.employeeType}`;
+          // Use finalSales (API returns target value directly)
+          const finalSales = adj.finalSales ?? Number(adj.adjustedSales ?? 0);
+          temp[key] = finalSales;
+        }
+        setTempAdjustments(temp);
+      }
+    } catch (e) {
+      console.warn("Failed to load adjustments:", e);
+      setAdjustmentError("Failed to load sales adjustments");
+    }
+  }, [api, selectedDate]);
+
+  // Load adjustments when date changes
+  useEffect(() => {
+    void loadAdjustments();
+  }, [selectedDate]); // Only depend on selectedDate to avoid infinite loops
+
+  // Save daily sales adjustment
+  const saveAdjustment = useCallback(
+    async (
+      employeeId: number,
+      employeeType: string,
+      adjustedSales: number,
+      note?: string,
+    ) => {
+      setSavingAdjustment({ employeeId, employeeType });
+      try {
+        await api.post("/daily-sales-adjustments", {
+          employeeId,
+          date: selectedDate,
+          employeeType,
+          adjustedSales,
+          note: note || null,
+        });
+        await loadAdjustments();
+        // Trigger refresh - dispatch event and reload
+        window.dispatchEvent(new Event("commission:changed"));
+        window.dispatchEvent(new Event("daily-sales:changed"));
+      } catch (e) {
+        console.error("Failed to save adjustment:", e);
+        throw e;
+      } finally {
+        setSavingAdjustment(null);
+      }
+    },
+    [api, selectedDate, loadAdjustments],
+  );
+
+  // Delete adjustment (with confirmation)
+  const deleteAdjustment = useCallback(
+    async (employeeId: number, employeeType: string, confirmed = false) => {
+      const key = `${employeeId}-${employeeType}`;
+      const adj = adjustments[key];
+      if (!adj) return;
+
+      // Show confirmation dialog if not confirmed
+      if (!confirmed) {
+        setPendingDelete({ employeeId, employeeType });
+        return;
+      }
+
+      // Clear pending delete and proceed
+      setPendingDelete(null);
+      setDeletingAdjustment({ employeeId, employeeType });
+      try {
+        await api.delete(`/daily-sales-adjustments/${adj.id}`);
+        await loadAdjustments();
+        window.dispatchEvent(new Event("commission:changed"));
+        window.dispatchEvent(new Event("daily-sales:changed"));
+      } catch (e) {
+        console.error("Failed to delete adjustment:", e);
+      } finally {
+        setDeletingAdjustment(null);
+      }
+    },
+    [api, adjustments, loadAdjustments],
+  );
+
+  // Confirm delete handler
+  const confirmDelete = useCallback(() => {
+    if (pendingDelete) {
+      deleteAdjustment(
+        pendingDelete.employeeId,
+        pendingDelete.employeeType,
+        true,
+      );
+    }
+  }, [pendingDelete, deleteAdjustment]);
+
+  // Cancel delete handler
+  const cancelDelete = useCallback(() => {
+    setPendingDelete(null);
+  }, []);
 
   const loadTop = useCallback(async () => {
     setLoading(true);
@@ -343,7 +484,12 @@ function AdminMain({
           for (const s of rawShifts) {
             // check common numeric fields
             const value =
-              (s && (s.grossSales ?? s.total ?? s.netSales ?? s.amount ?? 0)) ||
+              (s &&
+                (s.grossSales ??
+                  s.total ??
+                  Number(s.netSales) ??
+                  s.amount ??
+                  0)) ||
               0;
             const empId = Number(
               s.employeeId ??
@@ -385,12 +531,24 @@ function AdminMain({
   useEffect(() => {
     function onCommissionChanged() {
       void loadTop();
+      void loadAdjustments();
       setTick((t) => t + 1);
     }
     window.addEventListener("commission:changed", onCommissionChanged);
     return () =>
       window.removeEventListener("commission:changed", onCommissionChanged);
-  }, [loadTop]);
+  }, [loadTop, loadAdjustments]);
+
+  // listen for daily sales changes (e.g., after adjustment saves)
+  useEffect(() => {
+    function onDailySalesChanged() {
+      void loadTop();
+      void loadAdjustments();
+    }
+    window.addEventListener("daily-sales:changed", onDailySalesChanged);
+    return () =>
+      window.removeEventListener("daily-sales:changed", onDailySalesChanged);
+  }, [loadTop, loadAdjustments]);
 
   // payroll controls
   const now = useMemo(() => new Date(), []);
@@ -560,7 +718,7 @@ function AdminMain({
   }, [token, apiBase, loadTop]);
 
   /* ---------- New: lines modal state + helper ---------- */
-  const [selectedShiftId, setSelectedShiftId] = useState<number | null>(null);
+  const [selectedShiftIds, setSelectedShiftIds] = useState<number[]>([]);
   const [linesModalOpen, setLinesModalOpen] = useState(false);
   const [linesModalLoading, setLinesModalLoading] = useState(false);
   const [linesModalError, setLinesModalError] = useState<string | null>(null);
@@ -583,7 +741,7 @@ function AdminMain({
       if (!res.ok) {
         setLinesModalError(String(json?.error ?? `status ${res.status}`));
         setLinesModalOpen(true);
-        setSelectedShiftId(null);
+        setSelectedShiftIds([]);
         return;
       }
       const shifts = Array.isArray(json?.shifts)
@@ -591,26 +749,18 @@ function AdminMain({
         : (json?.data?.shifts ?? []);
       if (!shifts.length) {
         setLinesModalError("No shifts found for this employee today.");
-        setSelectedShiftId(null);
+        setSelectedShiftIds([]);
         setLinesModalOpen(true);
         return;
       }
-      // prefer open shift; otherwise latest by openedAt
-      let pick = shifts.find((s: any) => !s.closedAt) ?? shifts[0];
-      if (shifts.length > 1) {
-        shifts.sort((a: any, b: any) => {
-          const ta = a.openedAt ? new Date(a.openedAt).getTime() : 0;
-          const tb = b.openedAt ? new Date(b.openedAt).getTime() : 0;
-          return tb - ta;
-        });
-        pick = shifts[0] ?? pick;
-      }
-      setSelectedShiftId(Number(pick.id));
+      // ✅ collect ALL shift IDs
+      const ids = shifts.map((s: any) => Number(s.id)).filter(Boolean);
+
+      setSelectedShiftIds(ids);
       setLinesModalOpen(true);
     } catch (e: any) {
       console.error("openLinesForEmployee err", e);
       setLinesModalError(String(e?.message ?? "Failed to load shifts"));
-      setSelectedShiftId(null);
       setLinesModalOpen(true);
     } finally {
       setLinesModalLoading(false);
@@ -619,8 +769,8 @@ function AdminMain({
 
   function closeLinesModal() {
     setLinesModalOpen(false);
-    setSelectedShiftId(null);
     setLinesModalError(null);
+    setSelectedShiftIds([]); // IMPORTANT
   }
 
   async function openManualShift() {
@@ -693,7 +843,11 @@ function AdminMain({
       return;
     }
 
-    if (!confirm("Are you sure you want to close this shift? This will finalize the sales for the day.")) {
+    if (
+      !confirm(
+        "Are you sure you want to close this shift? This will finalize the sales for the day.",
+      )
+    ) {
       return;
     }
 
@@ -899,7 +1053,7 @@ function AdminMain({
         </div>
 
         {/* ================= MANUAL ENTRY ================= */}
-        
+
         <div className="rounded-2xl border border-emerald-200 bg-white shadow-sm p-4 space-y-4">
           <div className="text-sm font-semibold text-emerald-700">
             Manual Sales Entry (Power Loss Recovery)
@@ -963,17 +1117,22 @@ function AdminMain({
               }}
             >
               <option value="">
-                {manualPrice > 0 ? `Items at KES ${manualPrice}` : "Select item"}
+                {manualPrice > 0
+                  ? `Items at KES ${manualPrice}`
+                  : "Select item"}
               </option>
               {items
                 .filter((i) => {
-                  const itemPrice = Number(i.priceSell ?? i.price ?? i.sellingPrice ?? 0);
+                  const itemPrice = Number(
+                    i.priceSell ?? i.price ?? i.sellingPrice ?? 0,
+                  );
                   // Show all items if no price entered, otherwise filter by exact price match
                   return manualPrice <= 0 || itemPrice === manualPrice;
                 })
                 .map((i) => (
                   <option key={i.id} value={i.id}>
-                    {i.name} - KES {Number(i.priceSell ?? i.price ?? i.sellingPrice ?? 0)}
+                    {i.name} - KES{" "}
+                    {Number(i.priceSell ?? i.price ?? i.sellingPrice ?? 0)}
                   </option>
                 ))}
             </select>
@@ -1065,9 +1224,60 @@ function AdminMain({
 
       {/* Employee Daily Breakdown */}
       <div className="space-y-3">
-        <h3 className="text-sm font-semibold text-slate-800">
-          Employee Daily Breakdown
-        </h3>
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-slate-800">
+            Employee Daily Breakdown
+          </h3>
+          <button
+            onClick={() => {
+              setEditMode(!editMode);
+              if (!editMode) {
+                // Cancel edit - reset temp adjustments
+                setTempAdjustments({});
+              } else {
+                // Enter edit mode - initialize temp adjustments for ALL employees
+                const temp: Record<string, number> = {};
+
+                // First, populate with existing adjustments (finalSales values)
+                for (const [key, adj] of Object.entries(adjustments)) {
+                  const finalSales =
+                    adj.finalSales ?? Number(adj.adjustedSales ?? 0);
+                  temp[key] = finalSales;
+                }
+
+                // Then, populate with ALL employee sales (for employees without existing adjustments)
+                for (const row of employeeDaily) {
+                  const insideKey = `${row.employeeId}-INSIDE`;
+                  const fieldKey = `${row.employeeId}-FIELD`;
+
+                  // Only set if not already populated from adjustments
+                  if (temp[insideKey] === undefined) {
+                    temp[insideKey] = row.insideSales ?? 0;
+                  }
+                  if (temp[fieldKey] === undefined) {
+                    temp[fieldKey] = row.fieldSales ?? 0;
+                  }
+                }
+
+                setTempAdjustments(temp);
+              }
+            }}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium ${
+              editMode
+                ? "bg-red-100 text-red-700 border border-red-300"
+                : "bg-blue-100 text-blue-700 border border-blue-300"
+            }`}
+          >
+            {editMode ? "Cancel Edit" : "Edit Sales"}
+          </button>
+        </div>
+
+        {/* Error display for adjustments */}
+        {adjustmentError && (
+          <div className="p-3 bg-red-50 border border-red-200 rounded-lg">
+            <p className="text-sm text-red-600">{adjustmentError}</p>
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="min-w-full text-sm border border-slate-200 rounded-lg overflow-hidden">
@@ -1078,25 +1288,174 @@ function AdminMain({
                 <th className="text-left p-3">Inside Sales</th>
                 <th className="text-left p-3">Field Sales</th>
                 <th className="text-left p-3">Total</th>
+                {editMode && <th className="text-left p-3">Actions</th>}
               </tr>
             </thead>
             <tbody>
               {employeeDaily.length > 0 ? (
-                employeeDaily.map((row, idx) => (
-                  <tr key={idx} className="border-t border-slate-200">
-                    <td className="p-3 text-slate-700">{row.name}</td>
-                    <td className="p-3 text-slate-500">{row.type}</td>
-                    <td className="p-3">{formatKES(row.insideSales ?? 0)}</td>
-                    <td className="p-3">{formatKES(row.fieldSales ?? 0)}</td>
-                    <td className="p-3 font-semibold">
-                      {formatKES(row.totalSales ?? 0)}
-                    </td>
-                  </tr>
-                ))
+                employeeDaily.map((row, idx) => {
+                  const insideKey = `${row.employeeId}-INSIDE`;
+                  const fieldKey = `${row.employeeId}-FIELD`;
+                  const insideAdj = adjustments[insideKey];
+                  const fieldAdj = adjustments[fieldKey];
+                  const hasInsideAdjustment = !!insideAdj;
+                  const hasFieldAdjustment = !!fieldAdj;
+
+                  // Use finalSales from API which includes current + offset calculation
+                  const displayInsideSales = editMode
+                    ? (tempAdjustments[insideKey] ?? row.insideSales)
+                    : insideAdj
+                      ? (insideAdj.finalSales ?? row.insideSales)
+                      : row.insideSales;
+                  const displayFieldSales = editMode
+                    ? (tempAdjustments[fieldKey] ?? row.fieldSales)
+                    : fieldAdj
+                      ? (fieldAdj.finalSales ?? row.fieldSales)
+                      : row.fieldSales;
+
+                  return (
+                    <tr key={idx} className="border-t border-slate-200">
+                      <td className="p-3 text-slate-700">{row.name}</td>
+                      <td className="p-3 text-slate-500">{row.type}</td>
+                      <td className="p-3">
+                        {editMode ? (
+                          <div className="flex flex-col gap-0.5">
+                            <input
+                              type="number"
+                              min="0"
+                              max="999999999"
+                              value={
+                                tempAdjustments[insideKey] ?? row.insideSales
+                              }
+                              onChange={(e) => {
+                                const val = Number(e.target.value) || 0;
+                                setTempAdjustments((prev) => ({
+                                  ...prev,
+                                  [insideKey]: val,
+                                }));
+                              }}
+                              className="border border-slate-300 rounded px-2 py-1 w-28 text-right"
+                            />
+                            <span className="text-xs text-slate-400">
+                              Original: {formatKES(row.insideSales ?? 0)}
+                            </span>
+                          </div>
+                        ) : (
+                          <span
+                            className={
+                              hasInsideAdjustment
+                                ? "text-blue-600 font-medium"
+                                : ""
+                            }
+                          >
+                            {formatKES(displayInsideSales)}
+                            {hasInsideAdjustment && " *"}
+                          </span>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        {editMode ? (
+                          <div className="flex flex-col gap-0.5">
+                            <input
+                              type="number"
+                              min="0"
+                              max="999999999"
+                              value={
+                                tempAdjustments[fieldKey] ?? row.fieldSales
+                              }
+                              onChange={(e) => {
+                                const val = Number(e.target.value) || 0;
+                                setTempAdjustments((prev) => ({
+                                  ...prev,
+                                  [fieldKey]: val,
+                                }));
+                              }}
+                              className="border border-slate-300 rounded px-2 py-1 w-28 text-right"
+                            />
+                            <span className="text-xs text-slate-400">
+                              Original: {formatKES(row.fieldSales ?? 0)}
+                            </span>
+                          </div>
+                        ) : (
+                          <span
+                            className={
+                              hasFieldAdjustment
+                                ? "text-blue-600 font-medium"
+                                : ""
+                            }
+                          >
+                            {formatKES(displayFieldSales)}
+                            {hasFieldAdjustment && " *"}
+                          </span>
+                        )}
+                      </td>
+                      <td className="p-3 font-semibold">
+                        {formatKES(displayInsideSales + displayFieldSales)}
+                      </td>
+                      {editMode && (
+                        <td className="p-3">
+                          <div className="flex gap-1">
+                            <button
+                              onClick={async () => {
+                                const empType =
+                                  row.type === "INSIDE" ? "INSIDE" : "FIELD";
+                                const sales =
+                                  row.type === "INSIDE"
+                                    ? (tempAdjustments[insideKey] ??
+                                      row.insideSales)
+                                    : (tempAdjustments[fieldKey] ??
+                                      row.fieldSales);
+                                try {
+                                  await saveAdjustment(
+                                    row.employeeId,
+                                    empType,
+                                    sales,
+                                  );
+                                } catch (e) {
+                                  console.error("Failed to save:", e);
+                                }
+                              }}
+                              disabled={savingAdjustment !== null}
+                              className="px-2 py-1 bg-emerald-600 text-white text-xs rounded hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              {savingAdjustment?.employeeId === row.employeeId
+                                ? "Saving..."
+                                : "Save"}
+                            </button>
+                            {(hasInsideAdjustment || hasFieldAdjustment) && (
+                              <button
+                                onClick={() => {
+                                  if (
+                                    row.type === "INSIDE" &&
+                                    hasInsideAdjustment
+                                  ) {
+                                    deleteAdjustment(row.employeeId, "INSIDE");
+                                  } else if (
+                                    row.type === "FIELD" &&
+                                    hasFieldAdjustment
+                                  ) {
+                                    deleteAdjustment(row.employeeId, "FIELD");
+                                  }
+                                }}
+                                disabled={deletingAdjustment !== null}
+                                className="px-2 py-1 bg-red-500 text-white text-xs rounded hover:bg-red-600 disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                {deletingAdjustment?.employeeId ===
+                                row.employeeId
+                                  ? "Deleting..."
+                                  : "Reset"}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })
               ) : (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={editMode ? 6 : 5}
                     className="p-4 text-center text-xs text-slate-500"
                   >
                     No employee daily sales found.
@@ -1106,7 +1465,42 @@ function AdminMain({
             </tbody>
           </table>
         </div>
+        {Object.keys(adjustments).length > 0 && (
+          <p className="text-xs text-slate-500">
+            * Indicates adjusted sales. Save changes to apply.
+          </p>
+        )}
       </div>
+
+      {/* Delete Confirmation Dialog */}
+      {pendingDelete && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg p-6 max-w-sm w-full mx-4 shadow-xl">
+            <h3 className="text-lg font-semibold text-slate-800 mb-2">
+              Confirm Reset
+            </h3>
+            <p className="text-sm text-slate-600 mb-4">
+              Are you sure you want to reset the {pendingDelete.employeeType}{" "}
+              sales adjustment for this employee? This will restore the original
+              calculated sales value.
+            </p>
+            <div className="flex gap-3 justify-end">
+              <button
+                onClick={cancelDelete}
+                className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmDelete}
+                className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700"
+              >
+                Yes, Reset
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Employees lists with modern toggle */}
       <div className="space-y-4">
@@ -1163,9 +1557,23 @@ function AdminMain({
           {(employeeView === "all" || employeeView === "inside") && (
             <div className="rounded-2xl border border-emerald-200 overflow-hidden bg-white/80 shadow-sm">
               <div className="p-4 border-b border-emerald-200 bg-emerald-50/50 flex items-center justify-between">
-                <div className="font-medium text-emerald-800 flex items-center gap-2">
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                <div
+                  onClick={() => setShowInside((prev) => !prev)}
+                  className="font-medium text-emerald-800 flex items-center gap-2 cursor-pointer select-none"
+                >
+                  <span>{showInside ? "▼" : "▶"}</span>
+                  <svg
+                    className="w-4 h-4"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"
+                    />
                   </svg>
                   Inside Employees
                 </div>
@@ -1173,65 +1581,165 @@ function AdminMain({
                   {insideEmployees.length}
                 </span>
               </div>
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-sm">
-                  <thead className="bg-emerald-50/50">
-                    <tr>
-                      <th className="text-left p-3 text-emerald-700 text-xs font-medium">ID</th>
-                      <th className="text-left p-3 text-emerald-700 text-xs font-medium">Name</th>
-                      <th className="text-left p-3 text-emerald-700 text-xs font-medium">Role</th>
-                      <th className="text-left p-3 text-emerald-700 text-xs font-medium">Table</th>
-                      <th className="text-left p-3 text-emerald-700 text-xs font-medium">Today</th>
-                      <th className="text-left p-3 text-emerald-700 text-xs font-medium">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {insideEmployees.map((e) => (
-                      <tr key={e.id} className="odd:bg-white even:bg-emerald-50/30 hover:bg-emerald-50 transition-colors">
-                        <td className="p-3 align-top text-slate-700">{e.id}</td>
-                        <td className="p-3 align-top font-medium text-slate-800">{e.name}</td>
-                        <td className="p-3 align-top text-slate-700">{e.role}</td>
-                        <td className="p-3 align-top text-slate-700">{e.tableCode ?? "—"}</td>
-                        <td className="p-3 align-top">
-                          <InsideCell dateISO={selectedDate} id={e.id} api={api} tick={tick} />
-                          <div className="text-[12px] text-emerald-600 mt-1 font-medium">
-                            {formatKES(employeeTotals[e.id] ?? 0)}
-                          </div>
-                        </td>
-                        <td className="p-3 align-top">
-                          <button
-                            onClick={() => void openLinesForEmployee(e.id)}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 px-3 py-1.5 text-xs bg-white text-emerald-700 hover:bg-emerald-50 transition-colors"
-                          >
-                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                            </svg>
-                            View
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                    {insideEmployees.length === 0 && (
+              {showInside && (
+                <div>
+                  <table className="min-w-full text-sm"></table>
+                  <table className="min-w-full text-sm">
+                    <thead className="bg-emerald-50/50">
                       <tr>
-                        <td colSpan={6} className="p-4 text-xs text-slate-500 text-center">
-                          No inside employees.
-                        </td>
+                        <th className="text-left p-3 text-emerald-700 text-xs font-medium">
+                          ID
+                        </th>
+                        <th className="text-left p-3 text-emerald-700 text-xs font-medium">
+                          Name
+                        </th>
+                        <th className="text-left p-3 text-emerald-700 text-xs font-medium">
+                          Role
+                        </th>
+                        <th className="text-left p-3 text-emerald-700 text-xs font-medium">
+                          Table
+                        </th>
+                        <th className="text-left p-3 text-emerald-700 text-xs font-medium">
+                          Today
+                        </th>
+                        <th className="text-left p-3 text-emerald-700 text-xs font-medium">
+                          Actions
+                        </th>
                       </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {insideEmployees.map((e) => (
+                        <tr
+                          key={e.id}
+                          className="odd:bg-white even:bg-emerald-50/30 hover:bg-emerald-50 transition-colors"
+                        >
+                          <td className="p-3 align-top text-slate-700">
+                            {e.id}
+                          </td>
+                          <td className="p-3 align-top font-medium text-slate-800">
+                            {e.name}
+                          </td>
+                          <td className="p-3 align-top text-slate-700">
+                            {e.role}
+                          </td>
+                          <td className="p-3 align-top text-slate-700">
+                            {e.tableCode ?? "—"}
+                          </td>
+                          <td className="p-3 align-top">
+                            {formatKES(
+                              (() => {
+                                const row = employeeDaily.find(
+                                  (r) => r.employeeId === e.id,
+                                );
+                                if (!row) return 0;
+
+                                const key = `${e.id}-INSIDE`;
+                                const adj = adjustments[key];
+
+                                return adj
+                                  ? (adj.finalSales ?? row.insideSales)
+                                  : row.insideSales;
+                              })(),
+                            )}
+                            <div className="text-[12px] text-emerald-600 mt-1 font-medium">
+                              {formatKES(
+                                (() => {
+                                  const row = employeeDaily.find(
+                                    (r) => r.employeeId === e.id,
+                                  );
+                                  if (!row) return 0;
+
+                                  const insideKey = `${e.id}-INSIDE`;
+                                  const fieldKey = `${e.id}-FIELD`;
+
+                                  const insideAdj = adjustments[insideKey];
+                                  const fieldAdj = adjustments[fieldKey];
+
+                                  const inside = insideAdj
+                                    ? (insideAdj.finalSales ?? row.insideSales)
+                                    : row.insideSales;
+
+                                  const field = fieldAdj
+                                    ? (fieldAdj.finalSales ?? row.fieldSales)
+                                    : row.fieldSales;
+
+                                  return inside + field;
+                                })(),
+                              )}
+                            </div>
+                          </td>
+                          <td className="p-3 align-top">
+                            <button
+                              onClick={() => void openLinesForEmployee(e.id)}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 px-3 py-1.5 text-xs bg-white text-emerald-700 hover:bg-emerald-50 transition-colors"
+                            >
+                              <svg
+                                className="w-3 h-3"
+                                fill="none"
+                                stroke="currentColor"
+                                viewBox="0 0 24 24"
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  strokeWidth={2}
+                                  d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                                />
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  strokeWidth={2}
+                                  d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
+                                />
+                              </svg>
+                              View
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {insideEmployees.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={6}
+                            className="p-4 text-xs text-slate-500 text-center"
+                          >
+                            No inside employees.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
 
           {(employeeView === "all" || employeeView === "field") && (
             <div className="rounded-2xl border border-blue-200 overflow-hidden bg-white/80 shadow-sm">
               <div className="p-4 border-b border-blue-200 bg-blue-50/50 flex items-center justify-between">
-                <div className="font-medium text-blue-800 flex items-center gap-2">
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                <div
+                  onClick={() => setShowField((prev) => !prev)}
+                  className="font-medium text-blue-800 flex items-center gap-2 cursor-pointer select-none"
+                >
+                  <span>{showField ? "▼" : "▶"}</span>
+                  <svg
+                    className="w-4 h-4"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
+                    />
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
+                    />
                   </svg>
                   Field Employees
                 </div>
@@ -1239,66 +1747,159 @@ function AdminMain({
                   {fieldEmployees.length}
                 </span>
               </div>
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-sm">
-                  <thead className="bg-blue-50/50">
-                    <tr>
-                      <th className="text-left p-3 text-blue-700 text-xs font-medium">ID</th>
-                      <th className="text-left p-3 text-blue-700 text-xs font-medium">Name</th>
-                      <th className="text-left p-3 text-blue-700 text-xs font-medium">Role</th>
-                      <th className="text-left p-3 text-blue-700 text-xs font-medium">Phone</th>
-                      <th className="text-left p-3 text-blue-700 text-xs font-medium">Today</th>
-                      <th className="text-left p-3 text-blue-700 text-xs font-medium">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {fieldEmployees.map((e) => (
-                      <tr key={e.id} className="odd:bg-white even:bg-blue-50/30 hover:bg-blue-50 transition-colors">
-                        <td className="p-3 align-top text-slate-700">{e.id}</td>
-                        <td className="p-3 align-top font-medium text-slate-800">{e.name}</td>
-                        <td className="p-3 align-top text-slate-700">{e.role}</td>
-                        <td className="p-3 align-top text-slate-700">{e.phone ?? "—"}</td>
-                        <td className="p-3 align-top">
-                          <FieldCell dateISO={selectedDate} id={e.id} api={api} tick={tick} />
-                          <div className="text-[12px] text-blue-600 mt-1 font-medium">
-                            {formatKES(employeeTotals[e.id] ?? 0)}
-                          </div>
-                        </td>
-                        <td className="p-3 align-top">
-                          <button
-                            onClick={() => void openLinesForEmployee(e.id)}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 px-3 py-1.5 text-xs bg-white text-blue-700 hover:bg-blue-50 transition-colors"
-                          >
-                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                            </svg>
-                            View
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                    {fieldEmployees.length === 0 && (
+              {showField && (
+                <div>
+                  <table className="min-w-full text-sm"></table>
+                  <table className="min-w-full text-sm">
+                    <thead className="bg-blue-50/50">
                       <tr>
-                        <td colSpan={6} className="p-4 text-xs text-slate-500 text-center">
-                          No field employees.
-                        </td>
+                        <th className="text-left p-3 text-blue-700 text-xs font-medium">
+                          ID
+                        </th>
+                        <th className="text-left p-3 text-blue-700 text-xs font-medium">
+                          Name
+                        </th>
+                        <th className="text-left p-3 text-blue-700 text-xs font-medium">
+                          Role
+                        </th>
+                        <th className="text-left p-3 text-blue-700 text-xs font-medium">
+                          Phone
+                        </th>
+                        <th className="text-left p-3 text-blue-700 text-xs font-medium">
+                          Today
+                        </th>
+                        <th className="text-left p-3 text-blue-700 text-xs font-medium">
+                          Actions
+                        </th>
                       </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {fieldEmployees.map((e) => (
+                        <tr
+                          key={e.id}
+                          className="odd:bg-white even:bg-blue-50/30 hover:bg-blue-50 transition-colors"
+                        >
+                          <td className="p-3 align-top text-slate-700">
+                            {e.id}
+                          </td>
+                          <td className="p-3 align-top font-medium text-slate-800">
+                            {e.name}
+                          </td>
+                          <td className="p-3 align-top text-slate-700">
+                            {e.role}
+                          </td>
+                          <td className="p-3 align-top text-slate-700">
+                            {e.phone ?? "—"}
+                          </td>
+                          <td className="p-3 align-top">
+                            {formatKES(
+                              (() => {
+                                const row = employeeDaily.find(
+                                  (r) => r.employeeId === e.id,
+                                );
+                                if (!row) return 0;
+
+                                const key = `${e.id}-FIELD`;
+                                const adj = adjustments[key];
+
+                                return adj
+                                  ? (adj.finalSales ?? row.fieldSales)
+                                  : row.fieldSales;
+                              })(),
+                            )}
+                            <div className="text-[12px] text-blue-600 mt-1 font-medium">
+                              {formatKES(
+                                (() => {
+                                  const row = employeeDaily.find(
+                                    (r) => r.employeeId === e.id,
+                                  );
+                                  if (!row) return 0;
+
+                                  const insideKey = `${e.id}-INSIDE`;
+                                  const fieldKey = `${e.id}-FIELD`;
+
+                                  const insideAdj = adjustments[insideKey];
+                                  const fieldAdj = adjustments[fieldKey];
+
+                                  const inside = insideAdj
+                                    ? (insideAdj.finalSales ?? row.insideSales)
+                                    : row.insideSales;
+
+                                  const field = fieldAdj
+                                    ? (fieldAdj.finalSales ?? row.fieldSales)
+                                    : row.fieldSales;
+
+                                  return inside + field;
+                                })(),
+                              )}
+                            </div>
+                          </td>
+                          <td className="p-3 align-top">
+                            <button
+                              onClick={() => void openLinesForEmployee(e.id)}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 px-3 py-1.5 text-xs bg-white text-blue-700 hover:bg-blue-50 transition-colors"
+                            >
+                              <svg
+                                className="w-3 h-3"
+                                fill="none"
+                                stroke="currentColor"
+                                viewBox="0 0 24 24"
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  strokeWidth={2}
+                                  d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                                />
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  strokeWidth={2}
+                                  d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
+                                />
+                              </svg>
+                              View
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {fieldEmployees.length === 0 && (
+                        <tr>
+                          <td
+                            colSpan={6}
+                            className="p-4 text-xs text-slate-500 text-center"
+                          >
+                            No field employees.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
 
-          {employeeView === "all" && insideEmployees.length === 0 && fieldEmployees.length === 0 && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
-              <svg className="w-12 h-12 mx-auto text-slate-300 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-              </svg>
-              <p className="text-slate-500 text-sm">No employees found.</p>
-            </div>
-          )}
+          {employeeView === "all" &&
+            insideEmployees.length === 0 &&
+            fieldEmployees.length === 0 && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
+                <svg
+                  className="w-12 h-12 mx-auto text-slate-300 mb-3"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={1.5}
+                    d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
+                  />
+                </svg>
+                <p className="text-slate-500 text-sm">No employees found.</p>
+              </div>
+            )}
         </div>
       </div>
 
@@ -1313,7 +1914,7 @@ function AdminMain({
             className="absolute inset-0 bg-black/40"
             onClick={() => closeLinesModal()}
           />
-          <div className="relative z-10 w-full max-w-6xl rounded-2xl bg-white p-4 shadow-lg">
+          <div className="relative z-10 w-full max-w-6xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-4 shadow-lg">
             <div className="flex items-center justify-between mb-3">
               <div className="text-sm font-semibold text-slate-900">
                 Shift Lines
@@ -1335,12 +1936,17 @@ function AdminMain({
               <div className="rounded-lg border border-rose-100 bg-rose-50 px-3 py-2 text-sm text-rose-700">
                 {linesModalError}
               </div>
-            ) : selectedShiftId ? (
-              <ShiftLinesPanel
-                shiftId={selectedShiftId}
-                token={token}
-                onClosed={() => closeLinesModal()}
-              />
+            ) : selectedShiftIds.length > 0 ? (
+              <div className="space-y-4">
+                {selectedShiftIds.map((id) => (
+                  <ShiftLinesPanel
+                    key={id}
+                    shiftId={id}
+                    token={token}
+                    onClosed={() => closeLinesModal()}
+                  />
+                ))}
+              </div>
             ) : (
               <div className="text-sm text-slate-500">No shift selected.</div>
             )}

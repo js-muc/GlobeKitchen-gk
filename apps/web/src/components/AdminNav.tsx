@@ -39,6 +39,10 @@ export default function AdminNav(): JSX.Element {
         Deductions
       </Link>
 
+      <Link href="/admin/cash-advance" prefetch={false} className={baseBtn}>
+        Cash Advance
+      </Link>
+
       {/* Docs */}
       <a
         href={docsUrl}

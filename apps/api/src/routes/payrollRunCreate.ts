@@ -1,40 +1,10 @@
 import { Router, Request, Response } from "express";
-import { PrismaClient, EmployeeType } from "@prisma/client";
+
+import { prisma } from "../lib/prisma.js";
+import { getFinalSales } from "../lib/sales.js";
+import { parseBracketsJson, matchBracket, getDefaultPlan } from "../lib/commission.js";
 
 const router = Router();
-const prisma = new PrismaClient();
-
-// FIELD commission brackets (flat per-dispatch)
-const COMMISSION_BRACKETS = [
-  { from: 100,   to: 500,    amount: 100 },
-  { from: 501,   to: 750,    amount: 200 },
-  { from: 751,   to: 1000,   amount: 300 },
-  { from: 1001,  to: 1500,   amount: 350 },
-  { from: 1501,  to: 2000,   amount: 400 },
-  { from: 2001,  to: 2500,   amount: 450 },
-  { from: 2501,  to: 3000,   amount: 500 },
-  { from: 3001,  to: 3500,   amount: 550 },
-  { from: 3501,  to: 4000,   amount: 600 },
-  { from: 4001,  to: 4500,   amount: 650 },
-  { from: 4501,  to: 5000,   amount: 700 },
-  { from: 5001,  to: 5500,   amount: 750 },
-  { from: 5501,  to: 6000,   amount: 800 },
-  { from: 6001,  to: 6500,   amount: 850 },
-  { from: 6501,  to: 7000,   amount: 900 },
-  { from: 7001,  to: 7500,   amount: 950 },
-  { from: 7501,  to: 8000,   amount: 1000 },
-  { from: 8001,  to: 8500,   amount: 1050 },
-  { from: 8501,  to: 9000,   amount: 1100 },
-  { from: 9001,  to: 9500,   amount: 1150 },
-  { from: 9501,  to: 10000,  amount: 1200 },
-] as const;
-
-function commissionFor(amount: number): number {
-  for (const b of COMMISSION_BRACKETS) {
-    if (amount >= b.from && amount <= b.to) return b.amount;
-  }
-  return 0;
-}
 
 function monthRange(year: number, month1to12: number) {
   const start = new Date(year, month1to12 - 1, 1, 0, 0, 0, 0);
@@ -73,13 +43,7 @@ router.post("/run", async (req: Request, res: Response) => {
       return res.status(400).json({ error: "year and month are required (month 1..12)" });
     }
 
-    const existing = await prisma.payrollRun.findUnique({
-      where: { unique_period: { periodYear: year, periodMonth: month } },
-      include: { lines: true },
-    });
-    if (existing && !overwrite) {
-      return res.status(409).json({ error: "run_exists", run: existing });
-    }
+    
 
     const { start, end } = monthRange(year, month);
 
@@ -92,25 +56,14 @@ router.post("/run", async (req: Request, res: Response) => {
       },
     });
 
-    // Aggregate monthly commission per FIELD employee
-    const commissionByEmployee = new Map<number, number>();
-    for (const d of dispatches) {
-      if (!d.return) continue;
-      if (d.waiter?.type !== EmployeeType.FIELD) continue; // ensure FIELD only
-
-      const qtyDispatched = Number(d.qtyDispatched);
-      const priceEach = Number(d.priceEach);
-      const qRet = Number(d.return.qtyReturned);
-      const lQty = Number(d.return.lossQty);
-
-      const soldQty = qtyDispatched - qRet - lQty;
-      const soldAmount = Number((soldQty * priceEach).toFixed(2));
-      const comm = commissionFor(soldAmount);
-
-      const prev = commissionByEmployee.get(d.waiterId) ?? 0;
-      commissionByEmployee.set(d.waiterId, prev + comm);
+    // Fetch FIELD commission plan once for the loop
+    const fieldPlan = await getDefaultPlan("FIELD");
+    if (!fieldPlan) {
+      console.warn("No default FIELD commission plan found - commissions will be 0");
     }
+    const fieldBrackets = fieldPlan ? parseBracketsJson(fieldPlan.bracketsJson) : [];
 
+ 
     // 2) Sum salary deductions per employee in the month
     const deductionsRaw = await prisma.salaryDeduction.findMany({
       where: { date: { gte: start, lte: end } },
@@ -123,40 +76,73 @@ router.post("/run", async (req: Request, res: Response) => {
       deductionsByEmployee.set(r.employeeId, prev + amt);
     }
 
-    // 3) Determine all employees to include (INSIDE and FIELD employees with any activity)
-const employeeIds = new Set<number>([
-  ...commissionByEmployee.keys(),
-  ...deductionsByEmployee.keys(),
-]);
-if (employeeIds.size === 0) {
-  // No activity; optionally still create an empty run.
-  if (!existing || overwrite) {
-    const run = await prisma.payrollRun.create({
-      data: { periodYear: year, periodMonth: month },
-    });
-    return res.status(201).json({ ok: true, run: { ...run, lines: [] } });
+ // 3) Determine employees from dispatch + deductions
+const employeeIds = new Set<number>();
+
+for (const d of dispatches) {
+  if (d.waiter?.type === "FIELD") {
+    employeeIds.add(d.waiterId);
   }
-  return res.status(200).json({ ok: true, run: { ...existing, lines: existing.lines } });
+}
+
+for (const empId of deductionsByEmployee.keys()) {
+  employeeIds.add(empId);
+}
+
+// ✅ NOW compute commission using FINAL SALES
+const commissionByEmployee = new Map<number, number>();
+
+for (const empId of employeeIds) {
+
+  const finalSales = await getFinalSales(empId, start, end);
+
+  console.log("EMP", empId, "FINAL SALES =", finalSales);
+
+  const bracket = matchBracket(fieldBrackets, finalSales);
+  const comm = bracket ? bracket.fixed : 0;
+
+  commissionByEmployee.set(empId, comm);
+}
+if (employeeIds.size === 0) {
+  const run = await prisma.payrollRun.create({
+    data: { periodYear: year, periodMonth: month },
+  });
+  return res.status(201).json({ ok: true, run: { ...run, lines: [] } });
 }
 
 // Fetch employees to ensure they exist, including INSIDE and FIELD
 const employees = await prisma.employee.findMany({
   where: {
     id: { in: Array.from(employeeIds) },
-    type: { in: [EmployeeType.FIELD, EmployeeType.INSIDE] as any },
+    type: { in: ["FIELD", "INSIDE"] as any },
   },
   select: { id: true },
 });
-const validIds = new Set(employees.map((e) => e.id));
+const validIds = new Set(employees.map((e: any) => e.id));
 
     // 4) Create (or overwrite) run + lines atomically
-    const created = await prisma.$transaction(async (tx) => {
+    const created = await prisma.$transaction(async (tx: any) => {
+      // 🔥 MOVE existing check INSIDE transaction
+const existing = await tx.payrollRun.findUnique({
+  where: { unique_period: { periodYear: year, periodMonth: month } },
+  include: { lines: true },
+});
+
+if (existing && !overwrite) {
+  throw new Error("RUN_EXISTS");
+}
       // Overwrite behavior
       if (existing && overwrite) {
-        await tx.payrollRun.delete({
-          where: { id: existing.id }, // lines cascade delete
-        });
-      }
+  // 🔥 First delete child records
+  await tx.payrollLine.deleteMany({
+    where: { payrollRunId: existing.id },
+  });
+
+  // Then delete parent
+  await tx.payrollRun.delete({
+    where: { id: existing.id },
+  });
+}
 
       const run = await tx.payrollRun.create({
         data: { periodYear: year, periodMonth: month },
@@ -193,11 +179,23 @@ const validIds = new Set(employees.map((e) => e.id));
       return full!;
     });
 
-    return res.status(existing && overwrite ? 200 : 201).json({ ok: true, run: created });
+    return res.status(201).json({
+  ok: true,
+  run: created,
+  commissionWarning: fieldPlan ? undefined : "No default FIELD commission plan configured - commissions are 0"
+});
   } catch (err: any) {
-    console.error("payroll:run error", err);
-    return res.status(500).json({ error: "internal_server_error", details: err?.message ?? String(err) });
+  console.error("payroll:run error", err);
+
+  if (err.message === "RUN_EXISTS") {
+    return res.status(409).json({ error: "run_exists" });
   }
+
+  return res.status(500).json({
+    error: "internal_server_error",
+    details: err?.message ?? String(err),
+  });
+}
 });
 
 export default router;

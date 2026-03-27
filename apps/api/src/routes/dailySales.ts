@@ -331,6 +331,14 @@ r.get("/shifts/:id/lines", async (req, res) => {
         orderBy: { createdAt: "asc" },
         skip,
         take: limit,
+        include: {
+          item: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
       }),
       prisma.saleLine.count({ where: { shiftId: id } as any }),
     ]);
