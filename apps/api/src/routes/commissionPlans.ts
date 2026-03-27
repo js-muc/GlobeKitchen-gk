@@ -1,6 +1,7 @@
 // apps/api/src/routes/commissionPlans.ts
 import { Router } from 'express';
 import { PrismaClient, CommissionRole, WaiterType } from '@prisma/client';
+import { getFinalSales } from '../lib/sales.js';
 
 const prisma = new PrismaClient();
 const router = Router();
@@ -280,18 +281,9 @@ router.get('/field/today/:employeeId', async (req, res) => {
     const { start, next, iso } = dayRange(dateISO);
 
     // Sum cashCollected for that waiter today via FieldReturn ← FieldDispatch(waiterId) using dispatch date window
-    const rows = await prisma.$queryRawUnsafe<any[]>(
-      `
-      SELECT
-        COALESCE(SUM(fr."cashCollected"), 0) AS cash
-      FROM "FieldReturn" fr
-      JOIN "FieldDispatch" fd ON fd.id = fr."dispatchId"
-      WHERE fd."date" >= $1 AND fd."date" < $2
-        AND fd."waiterId" = $3
-      `,
-      start, next, employeeId
-    );
-    const cashCollected = Number(rows?.[0]?.cash ?? 0);
+    const finalSales = await getFinalSales(employeeId, start, next);
+
+    const cashCollected = finalSales;
 
     // Get plan (employee-specific else default FIELD)
     const employee = await prisma.employee.findUnique({

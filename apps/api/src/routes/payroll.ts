@@ -731,10 +731,16 @@ r.get("/preview/inside-monthly", async (req, res) => {
       const [employeeIdStr, day] = key.split(":");
       const employeeId = Number(employeeIdStr);
 
-      // Apply adjustment if exists
+      // Apply adjustment if exists (true final model)
       const empAdjustments = adjustments.get(employeeId);
       const adjustmentKey = `INSIDE:${day}`;
-      const adjustedSales = empAdjustments?.get(adjustmentKey) ?? totalSales;
+      const adj = empAdjustments?.get(adjustmentKey);
+      let adjustedSales = totalSales;
+      if (adj) {
+        // Calculate true final: current + (target - original)
+        const offset = adj.target - adj.original;
+        adjustedSales = totalSales + offset;
+      }
 
       const commission = commissionFor(adjustedSales);
       if (commission <= 0) continue;
@@ -819,10 +825,16 @@ r.get("/preview/field-monthly", async (req, res) => {
 
     for (const [employeeId, perDay] of fieldMap.entries()) {
       for (const [dateKey, cash] of perDay.entries()) {
-        // Apply adjustment if exists
+        // Apply adjustment if exists (true final model)
         const empAdjustments = adjustments.get(employeeId);
         const adjustmentKey = `FIELD:${dateKey}`;
-        const adjustedCash = empAdjustments?.get(adjustmentKey) ?? cash;
+        const adj = empAdjustments?.get(adjustmentKey);
+        let adjustedCash = cash;
+        if (adj) {
+          // Calculate true final: current + (target - original)
+          const offset = adj.target - adj.original;
+          adjustedCash = cash + offset;
+        }
         const b = matchBracket(brackets, Number(adjustedCash) || 0);
         if (!b) continue;
 

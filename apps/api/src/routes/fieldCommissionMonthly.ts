@@ -1,6 +1,7 @@
 // routes/fieldCommissionMonthly.ts
 import { Router, Request, Response } from "express";
 import { PrismaClient } from "@prisma/client";
+import { getDailySalesAdjustments } from "../lib/sales.js";
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -118,6 +119,9 @@ router.get("/monthly", async (req: Request, res: Response) => {
       orderBy: { id: "asc" },
     });
 
+    // Fetch daily sales adjustments for the date range
+    const adjustments = await getDailySalesAdjustments(start, end);
+
     type Totals = {
       waiterId: number;
       waiterName: string;
@@ -176,7 +180,19 @@ router.get("/monthly", async (req: Request, res: Response) => {
 
       const gross = qtyDispatched * priceEach;
       const soldQty = qtyDispatched - qRet - lQty;
-      const soldAmount = Number((soldQty * priceEach || 0).toFixed(2));
+      let soldAmount = Number((soldQty * priceEach || 0).toFixed(2));
+
+      // Apply daily sales adjustment if exists (true final model)
+      const dateKey = new Date(d.date).toISOString().slice(0, 10);
+      const empAdjustments = adjustments.get(d.waiterId);
+      if (empAdjustments) {
+        const adj = empAdjustments.get(`FIELD:${dateKey}`);
+        if (adj) {
+          // Calculate true final: current + (target - original)
+          const offset = adj.target - adj.original;
+          soldAmount = Number((soldAmount + offset).toFixed(2));
+        }
+      }
 
       const comm = await computeCommission(d.waiterId, soldAmount);
 
