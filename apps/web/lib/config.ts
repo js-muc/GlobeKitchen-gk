@@ -78,8 +78,8 @@ const SERVER_API_ENV = firstEnvFromKeys(
 );
 
 // ✅ SAFE fallback for LAN / POS
-//const FALLBACK_API = "http://192.168.50.10:4000/api"; you will enable this
-const FALLBACK_API = "http://localhost:4000/api"; //you will disable this in production
+const FALLBACK_API = "http://192.168.50.10:4000/api"; //you will enable this
+//const FALLBACK_API = "http://localhost:4000/api"; //you will disable this in production
 
 export const SERVER_API: string = normalizeApiBase(
   SERVER_API_ENV ?? FALLBACK_API,

@@ -1318,93 +1318,59 @@ function AdminMain({
                       <td className="p-3 text-slate-700">{row.name}</td>
                       <td className="p-3 text-slate-500">{row.type}</td>
                       <td className="p-3">
-                        {editMode ? (
-                          <div className="flex flex-col gap-0.5">
-                            <input
-                              type="number"
-                              min="0"
-                              max="999999999"
-                              value={
-                                tempAdjustments[insideKey] ?? row.insideSales
-                              }
-                              onChange={(e) => {
-                                const val = Number(e.target.value) || 0;
-                                setTempAdjustments((prev) => ({
-                                  ...prev,
-                                  [insideKey]: val,
-                                }));
-                              }}
-                              className="border border-slate-300 rounded px-2 py-1 w-28 text-right"
-                            />
-                            <span className="text-xs text-slate-400">
-                              Original: {formatKES(row.insideSales ?? 0)}
-                            </span>
-                          </div>
-                        ) : (
-                          <span
-                            className={
-                              hasInsideAdjustment
-                                ? "text-blue-600 font-medium"
-                                : ""
-                            }
-                          >
-                            {formatKES(displayInsideSales)}
-                            {hasInsideAdjustment && " *"}
-                          </span>
-                        )}
+                        <span className="text-slate-700">
+                          {formatKES(row.insideSales ?? 0)}
+                        </span>
                       </td>
                       <td className="p-3">
-                        {editMode ? (
-                          <div className="flex flex-col gap-0.5">
-                            <input
-                              type="number"
-                              min="0"
-                              max="999999999"
-                              value={
-                                tempAdjustments[fieldKey] ?? row.fieldSales
-                              }
-                              onChange={(e) => {
-                                const val = Number(e.target.value) || 0;
-                                setTempAdjustments((prev) => ({
-                                  ...prev,
-                                  [fieldKey]: val,
-                                }));
-                              }}
-                              className="border border-slate-300 rounded px-2 py-1 w-28 text-right"
-                            />
-                            <span className="text-xs text-slate-400">
-                              Original: {formatKES(row.fieldSales ?? 0)}
-                            </span>
-                          </div>
-                        ) : (
-                          <span
-                            className={
-                              hasFieldAdjustment
-                                ? "text-blue-600 font-medium"
-                                : ""
-                            }
-                          >
-                            {formatKES(displayFieldSales)}
-                            {hasFieldAdjustment && " *"}
-                          </span>
-                        )}
+                        {editMode && row.type === "FIELD" ? (
+  <div className="flex flex-col gap-0.5">
+    <input
+      type="number"
+      min="0"
+      value={tempAdjustments[fieldKey] ?? ""}
+      onChange={(e) => {
+        const raw = e.target.value;
+        const cleaned = raw.replace(/^0+(?=\d)/, "");
+
+        const val = cleaned === "" ? 0 : Number(cleaned);
+
+        setTempAdjustments((prev) => ({
+          ...prev,
+          [fieldKey]: isNaN(val) ? 0 : val,
+        }));
+      }}
+      onFocus={(e) => e.target.select()}
+      onWheel={(e) => e.currentTarget.blur()}
+      className="border border-slate-300 rounded px-2 py-1 w-28 text-right"
+    />
+    <span className="text-xs text-slate-400">
+      Original: {formatKES(row.fieldSales ?? 0)}
+    </span>
+  </div>
+) : (
+  <span
+    className={
+      hasFieldAdjustment ? "text-blue-600 font-medium" : ""
+    }
+  >
+    {formatKES(displayFieldSales)}
+    {hasFieldAdjustment && " *"}
+  </span>
+)}
                       </td>
                       <td className="p-3 font-semibold">
                         {formatKES(displayInsideSales + displayFieldSales)}
                       </td>
-                      {editMode && (
+                      {editMode && row.type === "FIELD" && (
                         <td className="p-3">
                           <div className="flex gap-1">
                             <button
                               onClick={async () => {
-                                const empType =
-                                  row.type === "INSIDE" ? "INSIDE" : "FIELD";
-                                const sales =
-                                  row.type === "INSIDE"
-                                    ? (tempAdjustments[insideKey] ??
-                                      row.insideSales)
-                                    : (tempAdjustments[fieldKey] ??
-                                      row.fieldSales);
+                                if (row.type === "INSIDE") return; // BLOCK INSIDE
+
+                                const empType = "FIELD";
+                                const sales = tempAdjustments[fieldKey] ?? row.fieldSales;
                                 try {
                                   await saveAdjustment(
                                     row.employeeId,

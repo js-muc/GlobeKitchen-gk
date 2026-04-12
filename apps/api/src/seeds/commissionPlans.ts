@@ -6,22 +6,14 @@ const prisma = new PrismaClient();
 
 /** INSIDE — fixed KES by daily net sales */
 const INSIDE_BRACKETS: Array<{ min: number; max: number; fixed: number }> = [
-  { min: 1000,  max: 3900,  fixed: 200 },
-  { min: 4000,  max: 5000,  fixed: 300 },
-  { min: 5001,  max: 6000,  fixed: 350 },
-  { min: 6001,  max: 7000,  fixed: 400 },
-  { min: 7001,  max: 8000,  fixed: 450 },
-  { min: 8001,  max: 9000,  fixed: 500 },
-  { min: 9001,  max: 10000, fixed: 550 },
-  { min: 10001, max: 11000, fixed: 600 },
-  { min: 11001, max: 12000, fixed: 650 },
-  { min: 12001, max: 13000, fixed: 700 },
-  { min: 13001, max: 14000, fixed: 750 },
-  { min: 14001, max: 15000, fixed: 800 },
-  { min: 15001, max: 16000, fixed: 850 },
-  { min: 16001, max: 17000, fixed: 900 },
-  { min: 17001, max: 18000, fixed: 950 },
-  { min: 18001, max: 20000, fixed: 1000 },
+  { min: 0, max: 999, fixed: 0 },
+  { min: 1000,  max: 6999,  fixed: 300 },
+  { min: 7000,  max: 9999,  fixed: 400 },
+  { min: 10000,  max: 12999, fixed: 500 },
+  { min: 13000, max: 15999, fixed: 600 },
+  { min: 16000, max: 18999, fixed: 700 },
+  { min: 19000, max: 21999, fixed: 800 },
+  { min: 22000, max: 999999999, fixed: 900 },
 ];
 
 /** FIELD — fixed KES by daily cash collected */
@@ -105,8 +97,15 @@ export async function seedFieldCommissionPlan() {
 }
 
 export async function seedCommissionPlans() {
+  console.log("🌱 Resetting commission plans...");
+
+  await prisma.commissionPlan.deleteMany(); // 🔥 ADD THIS
+
   const inside = await seedInsideCommissionPlan();
   const field = await seedFieldCommissionPlan();
+
+  console.log("✅ Commission plans seeded");
+
   return { inside, field };
 }
 

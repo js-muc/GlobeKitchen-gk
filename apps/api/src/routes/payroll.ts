@@ -161,7 +161,9 @@ async function getInsideDailyNet(start: Date, end: Date) {
   for (const r of shifts) {
     const id = Number(r.employeeId);
     const d = new Date(r.date);
-    const key = d.toISOString().slice(0, 10); // UTC date for consistency
+    const key = d.toLocaleDateString("en-CA", {
+      timeZone: "Africa/Nairobi"
+    });// UTC date for consistency
     const amt = Number(r.netSales ?? 0);
     if (!byEmpDay.has(id)) byEmpDay.set(id, new Map());
     const m = byEmpDay.get(id)!;
@@ -208,36 +210,76 @@ async function getInsideDailyNet(start: Date, end: Date) {
  *  Your DB has NO fr.date column → use createdAt only.
  *  NOTE: Uses DailySalesAdjustment if present for the given employee/date.
  */
-async function getFieldDailyCash(start: Date, end: Date) {
-  const rows = await prisma.$queryRawUnsafe<any[]>(
-    `
+
+  async function getFieldDailyCash(start: Date, end: Date) {
+  // 1. Dispatch days (ALL worked days)
+  const dispatchRows = await prisma.$queryRawUnsafe<any[]>(`
     SELECT
-      fd."waiterId"               AS "employeeId",
-      DATE(fr."createdAt")        AS "d",
-      COALESCE(SUM(fr."cashCollected"), 0) AS "cash"
+      "waiterId" AS "employeeId",
+      DATE("date") AS "d"
+    FROM "FieldDispatch"
+    WHERE "date" >= $1 AND "date" < $2
+    GROUP BY "waiterId", DATE("date")
+  `, start, end);
+
+  // 2. Returns (actual cash)
+  const returnRows = await prisma.$queryRawUnsafe<any[]>(`
+    SELECT
+      fd."waiterId" AS "employeeId",
+      DATE(fr."createdAt") AS "d",
+      SUM(fr."cashCollected") AS cash
     FROM "FieldReturn" fr
     JOIN "FieldDispatch" fd ON fd.id = fr."dispatchId"
     WHERE fr."createdAt" >= $1 AND fr."createdAt" < $2
     GROUP BY fd."waiterId", DATE(fr."createdAt")
-    ORDER BY fd."waiterId", DATE(fr."createdAt");
-    `,
-    start,
-    end
-  );
+  `, start, end);
 
-  const map = new Map<number, Map<string, number>>();
-  for (const r of rows) {
-    const id = Number(r.employeeId);
-    const key = new Date(r.d).toISOString().slice(0, 10); // UTC date for consistency
-    const amt = Number(r.cash ?? 0);
-    if (!map.has(id)) map.set(id, new Map());
-    const inner = map.get(id)!;
-    inner.set(key, (inner.get(key) ?? 0) + amt);
+  const result = new Map<number, Map<string, number>>();
+
+  // STEP A: Initialize ALL dispatch days with 0
+  for (const r of dispatchRows) {
+    const emp = Number(r.employeeId);
+    const day = new Date(r.d).toISOString().slice(0, 10);
+
+    if (!result.has(emp)) result.set(emp, new Map());
+    result.get(emp)!.set(day, 0);
   }
 
-  // Note: Adjustments are applied by the caller (getDailySalesWithAdjustments)
-  // to avoid redundant DB queries
-  return map; // Map<empId, Map<dateISO, cash>>
+  // STEP B: Fill return cash
+  for (const r of returnRows) {
+    const emp = Number(r.employeeId);
+    const day = new Date(r.d).toISOString().slice(0, 10);
+    const cash = Number(r.cash || 0);
+
+    if (!result.has(emp)) result.set(emp, new Map());
+    result.get(emp)!.set(day, cash);
+  }
+
+  return result;
+}
+
+async function getFieldDispatchDays(start: Date, end: Date) {
+  const rows = await prisma.$queryRawUnsafe<any[]>(`
+    SELECT
+      "waiterId" AS "employeeId",
+      DATE("date") AS "d"
+    FROM "FieldDispatch"
+    WHERE "date" >= $1 AND "date" < $2
+    GROUP BY "waiterId", DATE("date")
+    ORDER BY "waiterId", DATE("date");
+  `, start, end);
+
+  const map = new Map<number, Set<string>>();
+
+  for (const r of rows) {
+    const id = Number(r.employeeId);
+    const key = new Date(r.d).toISOString().slice(0, 10);
+
+    if (!map.has(id)) map.set(id, new Set());
+    map.get(id)!.add(key);
+  }
+
+  return map; // Map<employeeId, Set<date>>
 }
 
 /* ============================================================================
@@ -440,6 +482,8 @@ if (rerun) {
         getInsideDailyNet,
         getFieldDailyCash
       );
+
+      const fieldDispatchDays = await getFieldDispatchDays(start, end);
 
       // Total deductions up to end
       const grouped = await (sded as any).groupBy({
@@ -715,46 +759,39 @@ r.get("/preview/inside-monthly", async (req, res) => {
 
     for (const s of shifts) {
       if (!s.employeeId || !Number(s.netSales)) continue;
-      const day = s.date.toISOString().slice(0, 10); // YYYY-MM-DD (UTC)
+      const day = new Date(s.date).toLocaleDateString("en-CA", {
+        timeZone: "Africa/Nairobi"
+      });
       const key = `${s.employeeId}:${day}`;
       dailySales.set(key, (dailySales.get(key) ?? 0) + Number(Number(s.netSales)));
     }
 
-    // Fetch and apply adjustments for INSIDE employees
-    const adjustments = await getDailySalesAdjustments(periodStart, periodEnd);
 
     const commissionByEmployee = new Map<number, number>();
     const daysWorkedByEmployee = new Map<number, number>();
 
-    // 2. Apply INSIDE commission brackets per day
-    for (const [key, totalSales] of dailySales.entries()) {
-      const [employeeIdStr, day] = key.split(":");
-      const employeeId = Number(employeeIdStr);
+   const allKeys = new Set<string>(dailySales.keys());
 
-      // Apply adjustment if exists (true final model)
-      const empAdjustments = adjustments.get(employeeId);
-      const adjustmentKey = `INSIDE:${day}`;
-      const adj = empAdjustments?.get(adjustmentKey);
-      let adjustedSales = totalSales;
-      if (adj) {
-        // Calculate true final: current + (target - original)
-        const offset = adj.target - adj.original;
-        adjustedSales = totalSales + offset;
-      }
+for (const key of allKeys) {
+  const [employeeIdStr, day] = key.split(":");
+  const employeeId = Number(employeeIdStr);
 
-      const commission = commissionFor(adjustedSales);
-      if (commission <= 0) continue;
+  const totalSales = dailySales.get(key) ?? 0;
+  const adjustedSales = totalSales;
 
-      commissionByEmployee.set(
-        employeeId,
-        (commissionByEmployee.get(employeeId) ?? 0) + commission
-      );
+  const commission = commissionFor(adjustedSales);
+  if (commission <= 0) continue;
 
-      daysWorkedByEmployee.set(
-        employeeId,
-        (daysWorkedByEmployee.get(employeeId) ?? 0) + 1
-      );
-    }
+  commissionByEmployee.set(
+    employeeId,
+    (commissionByEmployee.get(employeeId) ?? 0) + commission
+  );
+
+  daysWorkedByEmployee.set(
+    employeeId,
+    (daysWorkedByEmployee.get(employeeId) ?? 0) + 1
+  );
+}
 
     // 3. Load employees
     const employees = await prisma.employee.findMany({
@@ -815,6 +852,8 @@ r.get("/preview/field-monthly", async (req, res) => {
 
     // Aggregate FIELD daily cash (REUSED LOGIC)
     const fieldMap = await getFieldDailyCash(start, end);
+
+    const fieldDispatchDays = await getFieldDispatchDays(start, end);
     // Map<empId, Map<dateISO, cash>>
 
     // Fetch and apply adjustments for FIELD employees
@@ -823,32 +862,44 @@ r.get("/preview/field-monthly", async (req, res) => {
     const commissionByEmployee = new Map<number, number>();
     const daysWorkedByEmployee = new Map<number, number>();
 
-    for (const [employeeId, perDay] of fieldMap.entries()) {
-      for (const [dateKey, cash] of perDay.entries()) {
-        // Apply adjustment if exists (true final model)
-        const empAdjustments = adjustments.get(employeeId);
-        const adjustmentKey = `FIELD:${dateKey}`;
-        const adj = empAdjustments?.get(adjustmentKey);
-        let adjustedCash = cash;
-        if (adj) {
-          // Calculate true final: current + (target - original)
-          const offset = adj.target - adj.original;
-          adjustedCash = cash + offset;
-        }
-        const b = matchBracket(brackets, Number(adjustedCash) || 0);
-        if (!b) continue;
+   
 
-        commissionByEmployee.set(
-          employeeId,
-          (commissionByEmployee.get(employeeId) ?? 0) + b.fixed
-        );
+    const allEmployeeIds = new Set([
+  ...fieldDispatchDays.keys(),
+  ...fieldMap.keys()
+]);
 
-        daysWorkedByEmployee.set(
-          employeeId,
-          (daysWorkedByEmployee.get(employeeId) ?? 0) + 1
-        );
-      }
+for (const employeeId of allEmployeeIds) {
+
+  const dispatchDaysSet = fieldDispatchDays.get(employeeId) ?? new Set<string>();
+
+  // ✅ correct days worked
+  const daysWorked = dispatchDaysSet.size;
+  daysWorkedByEmployee.set(employeeId, daysWorked);
+
+  // commission logic stays same
+  const perDay = fieldMap.get(employeeId) ?? new Map<string, number>();
+
+  for (const [dateKey, cash] of perDay.entries()) {
+    const empAdjustments = adjustments.get(employeeId);
+    const adjustmentKey = `FIELD:${dateKey}`;
+    const adj = empAdjustments?.get(adjustmentKey);
+
+    let adjustedCash = cash;
+    if (adj) {
+      const offset = adj.target - adj.original;
+      adjustedCash = cash + offset;
     }
+
+    const b = matchBracket(brackets, Number(adjustedCash) || 0);
+    if (!b) continue;
+
+    commissionByEmployee.set(
+      employeeId,
+      (commissionByEmployee.get(employeeId) ?? 0) + b.fixed
+    );
+  }
+}
 
     // Load employees
     const employees = await prisma.employee.findMany({
